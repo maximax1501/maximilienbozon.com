@@ -1,7 +1,8 @@
 /* Maximilien Bozon — behaviour.
-   Six jobs: move the light, run the entrance, reveal on scroll, wind the
-   hero film by the scroll wheel, light the plates, and open a plate full
-   screen.
+   Seven jobs: move the light, run the entrance, reveal on scroll, wind the
+   hero film by the scroll wheel, light the plates, open a plate full
+   screen, and run the shop — which means hanging the chosen photograph on
+   a wall, to scale, in whichever finish is being considered.
    Everything degrades to a fully readable page without it. */
 
 (function () {
@@ -420,15 +421,16 @@
   /* --- open a plate full screen --------------------------------------- */
   /* The expand control is a plain link to the full-size file, so it still
      works with none of this. Here it becomes a viewer instead. */
-  /* --- ordering a print ------------------------------------------------
+  /* --- the shop --------------------------------------------------------
      The price list arrives as JSON written by build.py from shop.py, so
-     nothing here knows what anything costs. If that block is missing — the
-     shop closed, or no price entered yet — `shop` stays null and the order
-     control is never built, which is the right way for this to fail.
+     nothing here knows what anything costs, how wide a moulding is, or
+     which combinations exist. If that block is missing — the shop closed,
+     or no price entered yet — `shop` stays null, the order link is never
+     rendered and prints.html was never built either.
 
-     The panel slides over the lightbox rather than replacing it: choosing a
-     size is a decision about a particular photograph, and you should be
-     able to keep looking at it while you decide. */
+     Everything below is shared by two readers: the shop page, which
+     prices and draws a print, and the lightbox, which only needs to know
+     whether there is a shop to link to. */
   var shop = null;
   try {
     var raw = document.getElementById("shop-data");
@@ -450,11 +452,14 @@
   /* A format is a longest edge, not a rectangle, so the short side is the
      photograph's own. This is what lets one price list serve pictures of
      every shape without cropping any of them. */
-  function sides(edge, ar) {
+  function spread(edge, ar) {
     if (!ar || !isFinite(ar) || ar <= 0) return null;
-    var w = ar >= 1 ? edge : edge * ar;
-    var h = ar >= 1 ? edge / ar : edge;
-    return Math.round(w) + " × " + Math.round(h) + " cm";
+    return { w: ar >= 1 ? edge : edge * ar, h: ar >= 1 ? edge / ar : edge };
+  }
+
+  function sides(edge, ar) {
+    var s = spread(edge, ar);
+    return s ? Math.round(s.w) + " × " + Math.round(s.h) + " cm" : null;
   }
 
   function remembered(key, fallback) {
@@ -467,179 +472,780 @@
     try { window.localStorage.setItem("mb-order-" + key, value); } catch (e) {}
   }
 
-  function makeOrder(host) {
-    if (!shop) return null;
-
-    var el = document.createElement("aside");
-    el.className = "order";
-    el.setAttribute("aria-label", "Order a print");
-    el.hidden = true;
-
-    var state = {
-      fig: null,
-      format: remembered("format", shop.formats[0] && shop.formats[0].id),
-      support: remembered("support", shop.supports[0] && shop.supports[0].id),
-      framing: remembered("framing", shop.framings[0] && shop.framings[0].id)
-    };
-
-    function group(name, legend, items) {
-      return '<fieldset class="order__group">' +
-        '<legend class="order__legend">' + legend + "</legend>" +
-        '<div class="order__options" data-group="' + name + '">' + items + "</div>" +
-        "</fieldset>";
+  function byId(list, id) {
+    for (var i = 0; i < (list || []).length; i++) {
+      if (list[i].id === id) return list[i];
     }
+    return null;
+  }
 
-    function option(name, value, label, note, extra) {
-      return '<label class="order__opt">' +
-        '<input type="radio" name="mb-' + name + '" value="' + value + '">' +
-        '<span class="order__opt-body">' +
-          '<span class="order__opt-label">' + label + "</span>" +
-          (extra ? '<span class="order__opt-extra">' + extra + "</span>" : "") +
-          (note ? '<span class="order__opt-note">' + note + "</span>" : "") +
-        "</span></label>";
-    }
+  function priceOf(fid, sid, gid) {
+    var f = byId(shop.formats, fid);
+    if (!f || !f.prices[sid]) return null;
+    var p = f.prices[sid][gid];
+    return (p === null || p === undefined) ? null : p;
+  }
 
-    el.innerHTML =
-      '<button class="order__close" type="button" aria-label="Close order panel">✕</button>' +
-      '<div class="order__scroll">' +
-        '<p class="label order__eyebrow">Order a print</p>' +
-        '<p class="order__plate"></p>' +
-        '<h2 class="order__title"></h2>' +
-        '<form class="order__form">' +
-          group("format", "Size of the long side", "") +
-          group("support", "Print", "") +
-          group("framing", "Framing", "") +
-          '<div class="order__total">' +
-            '<span class="order__total-label">Total</span>' +
-            '<span class="order__total-sum"></span>' +
+  function carriageOf(sid, gid) {
+    var c = shop.carriage && shop.carriage[sid];
+    return (c && c[gid]) || 0;
+  }
+
+  /* A length in centimetres from shop.py's {min, edge} pair: never
+     narrower than `min`, and otherwise its share of the long side — a
+     framer cuts a wider mat for a bigger picture. */
+  function cm(spec, edge) {
+    if (!spec) return 0;
+    return Math.max(spec.min || 0, (spec.edge || 0) * edge);
+  }
+
+  /* --- the shop page --------------------------------------------------
+     One page, and the visitor never leaves it. It opens on a contact
+     sheet. Choosing a photograph lifts it off the sheet and carries it, in
+     one movement, onto a wall where it hangs large, and the ways it can be
+     made come in beside it. Each choice is then acted out on the wall: the
+     frame is assembled round the print, the caisse rises out of the wall,
+     the acrylic comes down onto the face.
+
+     The wall is drawn by shop3d.js with three.js, loaded only here and
+     only once the page is idle. Where WebGL is missing the same piece is
+     drawn flat in CSS, to the same scale, so the shop never depends on it.
+
+     The address holds the photograph (?photo=), so the lightbox can open
+     the shop on one and the back button lays it back on the sheet. */
+  var shopRoot = document.querySelector("[data-shop]");
+  var shopScript = document.currentScript && document.currentScript.src;
+
+  if (shop && shopRoot) {
+    var catalogue = [];
+    try {
+      var cRaw = document.getElementById("shop-catalogue");
+      if (cRaw) { catalogue = JSON.parse(cRaw.textContent); }
+    } catch (e) { catalogue = []; }
+
+    if (catalogue.length) { runShop(shopRoot, catalogue); }
+  }
+
+  /* How the plexiglass hangs, drawn in section: the wall on the left, a
+     nail standing out of it, and the piece (aluminium back, print, acrylic
+     face) with its rail. The rail is a plate with a short lip: it comes in
+     above the nail, drops, and the lip settles between the wall and the
+     nail head, the plate resting on the head. Drawn to that: the lip ends
+     above the shank and below the top of the head, so it is caught. The
+     movement is site.css's; this is only the drawing. */
+  // a function, not a variable: runShop is called above this line
+  function hangSvg() { return (
+    '<svg class="hang__svg" viewBox="0 14 112 70" role="img" ' +
+        'aria-label="Side view: the rail on the back of the print drops over a nail in the wall">' +
+      '<defs><pattern id="hang-hatch" width="5" height="5" patternUnits="userSpaceOnUse" ' +
+          'patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" class="hang__hatch"/></pattern></defs>' +
+      '<rect x="0" y="0" width="34" height="120" fill="url(#hang-hatch)"/>' +
+      '<line x1="34" y1="0" x2="34" y2="120" class="hang__wallface"/>' +
+      '<line x1="34" y1="44" x2="52" y2="44" class="hang__shank"/>' +
+      '<line x1="52" y1="40.5" x2="52" y2="47.5" class="hang__head"/>' +
+      '<g class="hang__piece">' +
+        '<path d="M64 39.3 H46 V42.4" class="hang__rail"/>' +
+        '<rect x="64" y="34" width="3" height="80" class="hang__back"/>' +
+        '<rect x="67" y="34" width="2" height="80" class="hang__print"/>' +
+        '<rect x="69" y="34" width="5" height="80" class="hang__acrylic"/>' +
+        '<line x1="73.6" y1="35" x2="73.6" y2="113" class="hang__edge"/>' +
+      "</g>" +
+      '<text x="37" y="59" class="hang__tag">NAIL</text>' +
+      '<text x="40" y="31" class="hang__tag">RAIL</text>' +
+    "</svg>"); }
+
+  function runShop(host, catalogue) {
+    var pickView = host.querySelector("[data-pick-view]");
+    var make = host.querySelector("[data-make]");
+    var picker = host.querySelector("[data-pick]");
+    var filter = host.querySelector("[data-filter]");
+    var mast = document.querySelector(".masthead");
+    var reduced = !!(window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    if (!pickView || !make || !picker) return;
+
+    make.innerHTML =
+      '<div class="make">' +
+        '<div class="make__stage" data-work>' +
+          '<div class="stage" data-stage>' +
+            '<div class="stage__view" data-view></div>' +
+            '<p class="stage__hint" data-hint>Drag to turn it</p>' +
           "</div>" +
-          '<p class="order__fine"></p>' +
-          '<button class="order__buy" type="submit">Continue to payment</button>' +
-          '<p class="order__error" role="alert" hidden></p>' +
-          '<p class="order__ask">Something else in mind? ' +
-            '<a href="mailto:' + shop.email + '">Write to me</a>.</p>' +
+          '<div class="stage__foot">' +
+            '<p class="stage__dims" data-dims></p>' +
+            '<button class="stage__tone" type="button" data-tone aria-pressed="false">Light wall</button>' +
+          "</div>" +
+          '<div class="hang" data-hang aria-hidden="true"><div class="hang__in"><div class="hang__box">' + hangSvg() +
+            '<p class="hang__note"><span class="hang__label">How it hangs</span>' +
+              "An aluminium rail is bonded to the back. It drops over a single nail, " +
+              "and the print hangs level, standing clear of the wall.</p>" +
+          "</div></div></div>" +
+        "</div>" +
+        '<form class="panel" data-form novalidate>' +
+          '<button class="panel__back" type="button" data-back>&larr; All photographs</button>' +
+          '<p class="panel__plate" data-plate></p>' +
+          '<h2 class="panel__title" data-title></h2>' +
+          '<fieldset class="panel__group">' +
+            '<legend class="panel__legend">Finish</legend>' +
+            '<div class="finishes" data-group="finish"></div>' +
+            '<p class="panel__note" data-note></p>' +
+          "</fieldset>" +
+          '<div class="panel__fold" data-wrap="support"><div>' +
+            '<fieldset class="panel__group">' +
+              '<legend class="panel__legend">Print, inside the caisse</legend>' +
+              '<div class="supports" data-group="support"></div>' +
+            "</fieldset>" +
+          "</div></div>" +
+          '<fieldset class="panel__group">' +
+            '<legend class="panel__legend">Size <span>long side</span></legend>' +
+            '<div class="sizes" data-group="format"></div>' +
+          "</fieldset>" +
+          '<div class="panel__total">' +
+            '<span class="panel__total-label">Total</span>' +
+            '<span class="panel__total-sum" data-total></span>' +
+          "</div>" +
+          '<p class="panel__fine" data-fine></p>' +
+          '<button class="panel__buy" type="submit" data-buy>Continue to payment</button>' +
+          '<p class="panel__error" role="alert" data-error hidden></p>' +
+          '<p class="panel__ask">Another size, another finish, or a photograph ' +
+            'that is not here? <a href="mailto:' + shop.email + '">Write to me</a>.</p>' +
         "</form>" +
       "</div>";
 
-    host.appendChild(el);
-
-    var elPlate = el.querySelector(".order__plate");
-    var elTitle = el.querySelector(".order__title");
-    var elSum = el.querySelector(".order__total-sum");
-    var elFine = el.querySelector(".order__fine");
-    var elError = el.querySelector(".order__error");
-    var elBuy = el.querySelector(".order__buy");
-    var form = el.querySelector(".order__form");
+    function q(sel) { return make.querySelector(sel); }
+    var work = q("[data-work]"), stageEl = q("[data-stage]"), viewEl = q("[data-view]");
+    var elHint = q("[data-hint]"), elTone = q("[data-tone]"), elDims = q("[data-dims]");
+    var form = q("[data-form]"), elBack = q("[data-back]");
+    var elPlate = q("[data-plate]"), elTitle = q("[data-title]"), elNote = q("[data-note]");
+    var elTotal = q("[data-total]"), elFine = q("[data-fine]"), elError = q("[data-error]");
+    var elBuy = q("[data-buy]"), supportWrap = q('[data-wrap="support"]');
+    var elHang = q("[data-hang]");
     var slots = {
-      format: el.querySelector('[data-group="format"]'),
-      support: el.querySelector('[data-group="support"]'),
-      framing: el.querySelector('[data-group="framing"]')
+      finish: q('[data-group="finish"]'),
+      support: q('[data-group="support"]'),
+      format: q('[data-group="format"]')
     };
 
-    /* The framing choices depend on the print, and a price depends on all
-       three, so every render redraws the lot from `state`. Cheap, and it
-       makes an impossible combination impossible to hold. */
-    /* What shape this photograph is, which is what turns a long edge into
-       a pair of centimetres. build.py writes the ratio onto the plate when
-       it knows it, but it only knows it for the series that have a ratio
-       table — so the picture itself is asked second. By the time anyone is
-       ordering a print they are looking at the loaded file, and the file
-       is never wrong about its own proportions. */
-    function ratio(fig) {
-      if (!fig) return NaN;
-      var declared = parseFloat(fig.dataset.ar);
-      if (isFinite(declared) && declared > 0) return declared;
+    var state = {
+      photo: null,
+      finish: remembered("finish", shop.finishes[0].id),
+      support: remembered("support", shop.supports[0].id),
+      format: remembered("format", (shop.formats[1] || shop.formats[0]).id)
+    };
+    if (!byId(shop.finishes, state.finish)) { state.finish = shop.finishes[0].id; }
+    if (!byId(shop.formats, state.format)) { state.format = shop.formats[0].id; }
 
-      /* The plate's own thumbnail is lazy-loaded and, when an order is
-         opened from the index at the top, has usually never been drawn —
-         so it is asked last. The picture on screen is the one certain to
-         have arrived, and it is the same photograph. */
-      var shown = host.querySelector(".lightbox__img");
-      var img = (shown && shown.naturalWidth) ? shown : fig.querySelector("img");
-      if (img && img.naturalWidth && img.naturalHeight) {
-        return img.naturalWidth / img.naturalHeight;
+    function photo() { return byId(catalogue, state.photo); }
+    function finish() { return byId(shop.finishes, state.finish); }
+    function supportFor(n) {
+      return n.supports.indexOf(state.support) > -1 ? state.support : n.supports[0];
+    }
+    function combo() {
+      var n = finish();
+      return { support: supportFor(n), framing: n.framing };
+    }
+    /* state.format is the size asked for; this is the size priced and
+       drawn — the same wherever the finish is made in it, the nearest one
+       where it is not. 100 cm, a look at the framed print (made to 80),
+       back to the caisse: 100 cm again. */
+    function edgeFor(n) {
+      var want = (byId(shop.formats, state.format) || shop.formats[0]).edge;
+      var sid = supportFor(n), best = null, gap = Infinity;
+      shop.formats.forEach(function (f) {
+        if (priceOf(f.id, sid, n.framing) === null) return;
+        var d = Math.abs(f.edge - want);
+        if (d < gap) { gap = d; best = f.edge; }
+      });
+      return best === null ? want : best;
+    }
+    function formatNow() {
+      var edge = edgeFor(finish());
+      for (var i = 0; i < shop.formats.length; i++) {
+        if (shop.formats[i].edge === edge) { return shop.formats[i]; }
       }
-      return NaN;
+      return shop.formats[0];
+    }
+    function priceNow() {
+      var c = combo();
+      return priceOf(formatNow().id, c.support, c.framing);
+    }
+    function from(n) {
+      var best = null;
+      shop.formats.forEach(function (f) {
+        n.supports.forEach(function (sid) {
+          var p = priceOf(f.id, sid, n.framing);
+          if (p !== null && (best === null || p < best)) { best = p; }
+        });
+      });
+      return best;
     }
 
-    function render() {
-      var ar = ratio(state.fig);
+    /* ---- centimetres ---- */
 
-      slots.format.innerHTML = shop.formats.map(function (f) {
-        var p = priceOf(f.id, state.support, state.framing);
-        var dim = sides(f.edge, ar);
-        return option("format", f.id, f.edge + " cm",
-                      dim || "long edge", p === null ? "" : money(p));
-      }).join("");
+    function shape(edge, n, rec) {
+      var g = byId(shop.framings, n.framing) || {};
+      var s = spread(edge, rec.ar) || { w: edge, h: edge };
+      var padIn = 0, padOut = 0;
+      if (n.mount === "paper") { padIn = cm(n.border, edge); }
+      else if (n.mount === "frame") { padIn = cm(g.mat, edge); padOut = cm(g.moulding, edge); }
+      else if (n.mount === "caisse") { padIn = cm(g.gap, edge); padOut = cm(g.moulding, edge); }
+      return { w: s.w, h: s.h, padIn: padIn, padOut: padOut,
+               ow: s.w + 2 * (padIn + padOut), oh: s.h + 2 * (padIn + padOut) };
+    }
 
-      slots.support.innerHTML = shop.supports.map(function (s) {
-        return option("support", s.id, s.label, s.note, "");
-      }).join("");
+    // the largest piece the shop could make of this photograph: the ruler
+    function rulerFor(rec) {
+      var w = 0, h = 0;
+      shop.finishes.forEach(function (n) {
+        shop.formats.forEach(function (f) {
+          var made = n.supports.some(function (sid) {
+            return priceOf(f.id, sid, n.framing) !== null;
+          });
+          if (!made) return;
+          var g = shape(f.edge, n, rec);
+          w = Math.max(w, g.ow); h = Math.max(h, g.oh);
+        });
+      });
+      return { w: w || 100, h: h || 100 };
+    }
 
-      slots.framing.innerHTML = shop.framings.filter(function (g) {
-        return g.supports.indexOf(state.support) > -1;
-      }).map(function (g) {
-        return option("framing", g.id, g.label, g.note, "");
-      }).join("");
+    function spec() {
+      var rec = photo(), n = finish(), c = combo(), fmt = formatNow();
+      var g = byId(shop.framings, n.framing) || {};
+      var s = spread(fmt.edge, rec.ar) || { w: fmt.edge, h: fmt.edge };
+      return {
+        rec: rec, finish: n, mount: n.mount, support: c.support, edge: fmt.edge,
+        w: s.w, h: s.h,
+        border: n.mount === "paper" ? cm(n.border, fmt.edge) : 0,
+        mat: n.mount === "frame" ? cm(g.mat, fmt.edge) : 0,
+        moulding: (n.mount === "frame" || n.mount === "caisse") ? cm(g.moulding, fmt.edge) : 0,
+        gap: n.mount === "caisse" ? cm(g.gap, fmt.edge) : 0,
+        glass: n.glass || null, hanger: !!n.hanger,
+        "float": n["float"] || 1
+      };
+    }
 
-      /* A framing that the newly chosen print does not take falls back to
-         the first one that it does, rather than leaving a dead selection. */
-      if (!el.querySelector('input[name="mb-framing"][value="' + state.framing + '"]')) {
-        var first = el.querySelector('input[name="mb-framing"]');
-        if (first) { state.framing = first.value; }
+    function thumbOf(rec) {
+      var tile = tileFor(rec.id), img = tile && tile.querySelector("img");
+      return rec.thumb || (img && (img.currentSrc || img.src)) || ("images/" + rec.file);
+    }
+    function fullOf(rec) { return "images/" + rec.file; }
+    function tileFor(id) {
+      return picker.querySelector('.shoppick__item[data-photo="' + id + '"]');
+    }
+
+    /* ---- the flat drawing: the menu's small pictures of each finish,
+       and the whole wall where there is no WebGL ---- */
+
+    function makePiece(into) {
+      var fig = document.createElement("figure");
+      fig.className = "piece";
+      fig.innerHTML =
+        '<div class="piece__outer"><div class="piece__inner">' +
+          '<div class="piece__sheet">' +
+            '<img class="piece__img" alt="" decoding="async">' +
+            '<span class="piece__sheen" aria-hidden="true"></span>' +
+          "</div>" +
+          '<span class="piece__glass" aria-hidden="true"></span>' +
+        "</div></div>";
+      into.appendChild(fig);
+      return { el: fig, img: fig.querySelector(".piece__img") };
+    }
+
+    function paint(view, rec, n, sid, edge, px, tiny) {
+      var g = shape(edge, n, rec);
+      var cls = ["piece", "piece--" + n.mount];
+      if (n.mount === "caisse") { cls.push(sid === "plexi" ? "piece--on-plexi" : "piece--on-paper"); }
+      if (n.glass) { cls.push("piece--glass-" + n.glass); }
+      if (tiny) { cls.push("piece--tiny"); }
+      view.el.className = cls.join(" ");
+      var padIn = g.padIn * px, padOut = g.padOut * px;
+      if (tiny) {
+        if (g.padOut) { padOut = Math.max(2, padOut); }
+        if (g.padIn) { padIn = Math.max(n.mount === "caisse" ? 1 : 2, padIn); }
+      }
+      var lift = tiny ? Math.max(1.5, (n["float"] || 1) * 0.8)
+                      : Math.max(3, (n["float"] || 1) * px * 1.6);
+      var st = view.el.style;
+      st.setProperty("--img-w", (g.w * px).toFixed(1) + "px");
+      st.setProperty("--img-h", (g.h * px).toFixed(1) + "px");
+      st.setProperty("--pad-in", padIn.toFixed(1) + "px");
+      st.setProperty("--pad-out", padOut.toFixed(1) + "px");
+      st.setProperty("--lift", lift.toFixed(1) + "px");
+      st.setProperty("--bevel", (tiny ? 1 : Math.max(2, 0.15 * px)).toFixed(1) + "px");
+      st.setProperty("--acrylic", (tiny ? 1 : Math.max(2, 0.2 * px)).toFixed(1) + "px");
+      return g;
+    }
+
+    function flatStage(el) {
+      el.classList.add("stage__view--flat");
+      var hang = document.createElement("div");
+      hang.className = "shopwall__hang";
+      el.appendChild(hang);
+      var main = makePiece(hang), ruler = { w: 100, h: 100 }, last = null;
+      function draw() {
+        if (!last) return;
+        var w = el.clientWidth, h = el.clientHeight;
+        var fill = parseFloat(window.getComputedStyle(el).getPropertyValue("--fill")) || 0.82;
+        var px = Math.min(w * fill / ruler.w, h * fill / ruler.h);
+        if (px > 0) paint(main, last.rec, last.finish, last.support, last.edge, px, false);
+      }
+      window.addEventListener("resize", draw, { passive: true });
+      return {
+        setRuler: function (r) { ruler = r; },
+        setPhoto: function (t, f) {
+          main.img.src = t;
+          var full = new Image();
+          full.onload = function () { main.img.src = f; };
+          full.src = f;
+          return Promise.resolve();
+        },
+        prepare: function (s) {
+          last = s; hang.classList.remove("is-set");
+          main.el.style.opacity = "0"; draw();
+        },
+        reveal: function () {
+          main.el.style.opacity = "1";
+          window.requestAnimationFrame(function () { hang.classList.add("is-set"); });
+        },
+        hide: function () { main.el.style.opacity = "0"; },
+        go: function (s) { last = s; draw(); },
+        leave: function () { return Promise.resolve(); },
+        photoRect: function () { return main.img.getBoundingClientRect(); },
+        setTone: function (light) { el.classList.toggle("is-light", light); }
+      };
+    }
+
+    /* ---- the stage: the 3D one if it can be had ---- */
+
+    var stage = null, modReady = null;
+    var importer = null;
+    try { importer = new Function("u", "return import(u)"); } catch (e) { importer = null; }
+    function moduleUrl() {
+      try { return new URL("shop3d.js", shopScript || window.location.href).href; }
+      catch (e) { return "assets/js/shop3d.js"; }
+    }
+    function loadModule() {
+      if (!modReady) {
+        modReady = importer ? importer(moduleUrl()).catch(function (err) {
+          if (window.console) { window.console.warn("Prints: wall drawn flat.", err); }
+          return null;
+        }) : Promise.resolve(null);
+      }
+      return modReady;
+    }
+    function getStage() {
+      if (stage) return Promise.resolve(stage);
+      return loadModule().then(function (mod) {
+        if (stage) return stage;
+        if (mod) {
+          try {
+            stage = mod.createStage(viewEl, { reduced: reduced, onTurn: hideHint });
+          } catch (err) {
+            if (window.console) { window.console.warn("Prints: no WebGL, wall drawn flat.", err); }
+            stage = null;
+          }
+        }
+        if (!stage) { stage = flatStage(viewEl); stageEl.classList.add("is-flat"); }
+        stage.setTone(LIGHT, true);
+        return stage;
+      });
+    }
+    (window.requestIdleCallback || function (f) { return window.setTimeout(f, 300); })(loadModule);
+
+    /* ---- the menus ---- */
+
+    var swatches = {};
+    slots.finish.innerHTML = shop.finishes.map(function (f) {
+      var least = from(f);
+      return '<label class="finish">' +
+        '<input type="radio" name="mb-finish" value="' + f.id + '">' +
+        '<span class="finish__body">' +
+          '<span class="finish__swatch" data-swatch="' + f.id + '" aria-hidden="true"></span>' +
+          '<span class="finish__name">' + f.label + "</span>" +
+          (least === null ? "" : '<span class="finish__from">from ' + money(least) + "</span>") +
+        "</span></label>";
+    }).join("");
+    shop.finishes.forEach(function (f) {
+      swatches[f.id] = makePiece(slots.finish.querySelector('[data-swatch="' + f.id + '"]'));
+    });
+
+    function drawHead() {
+      var rec = photo();
+      elPlate.textContent = "Plate " + rec.plate + " · " + rec.series;
+      elTitle.textContent = rec.title;
+      stageEl.setAttribute("role", "img");
+    }
+
+    var noteFor = null;
+    function drawMenus() {
+      var n = finish(), c = combo(), ar = photo().ar, fmt = formatNow();
+
+      if (noteFor !== n.id) {
+        noteFor = n.id;
+        elNote.classList.remove("is-new");
+        void elNote.offsetWidth;
+        elNote.textContent = n.note;
+        elNote.classList.add("is-new");
       }
 
-      ["format", "support", "framing"].forEach(function (name) {
-        var input = el.querySelector(
-          'input[name="mb-' + name + '"][value="' + state[name] + '"]');
-        if (input) {
-          input.checked = true;
-          input.closest(".order__opt").classList.add("is-on");
+      var hangs = !!n.hanger;
+      if (hangs !== elHang.classList.contains("is-open")) {
+        elHang.classList.toggle("is-open", hangs);
+        elHang.setAttribute("aria-hidden", hangs ? "false" : "true");
+        if (hangs) {
+          elHang.classList.remove("is-playing");
+          void elHang.offsetWidth;
+          elHang.classList.add("is-playing");
+        } else {
+          // let it play while it folds away, then stop it: nothing to see
+          setTimeout(function () {
+            if (!elHang.classList.contains("is-open")) elHang.classList.remove("is-playing");
+          }, 600);
         }
+      }
+
+      var choosing = n.supports.length > 1;
+      supportWrap.classList.toggle("is-open", choosing);
+      if (choosing) {
+        slots.support.innerHTML = n.supports.map(function (sid) {
+          var s = byId(shop.supports, sid);
+          var p = priceOf(fmt.id, sid, n.framing);
+          return '<label class="choice">' +
+            '<input type="radio" name="mb-support" value="' + sid + '">' +
+            '<span class="choice__body">' +
+              '<span class="choice__name">' + s.label + "</span>" +
+              '<span class="choice__price">' + (p === null ? "" : money(p)) + "</span>" +
+              '<span class="choice__note">' + s.note + "</span>" +
+            "</span></label>";
+        }).join("");
+      } else {
+        slots.support.innerHTML = "";
+      }
+
+      slots.format.innerHTML = shop.formats.map(function (f) {
+        var p = priceOf(f.id, c.support, n.framing);
+        var off = p === null;
+        return '<label class="size' + (off ? " is-off" : "") + '"' +
+            (off ? ' title="Not made in this finish"' : "") + ">" +
+          '<input type="radio" name="mb-format" value="' + f.id + '"' + (off ? " disabled" : "") + ">" +
+          '<span class="size__body">' +
+            '<span class="size__edge">' + f.edge + "<small>cm</small></span>" +
+            '<span class="size__dims">' + (off ? "not made" : sides(f.edge, ar)) + "</span>" +
+            '<span class="size__price">' + (off ? "—" : money(p)) + "</span>" +
+          "</span></label>";
+      }).join("");
+
+      var shown = { finish: n.id, support: c.support, format: fmt.id };
+      ["finish", "support", "format"].forEach(function (name) {
+        var input = form.querySelector('input[name="mb-' + name + '"][value="' + shown[name] + '"]');
+        if (input) { input.checked = true; }
       });
+    }
 
-      var total = priceOf(state.format, state.support, state.framing);
-      var ok = total !== null;
-      elSum.textContent = ok ? money(total) : "—";
-      elBuy.disabled = !ok;
+    function drawSwatches() {
+      var rec = photo();
+      shop.finishes.forEach(function (f) {
+        var view = swatches[f.id], box = view.el.parentNode;
+        var w = box.clientWidth, h = box.clientHeight;
+        if (!w || !h) return;
+        var edge = edgeFor(f), g = shape(edge, f, rec);
+        var px = Math.min((w - 14) / g.ow, (h - 14) / g.oh);
+        paint(view, rec, f, supportFor(f), edge, px, true);
+        var t = thumbOf(rec);
+        if (view.img.getAttribute("src") !== t) { view.img.src = t; }
+      });
+    }
 
-      /* Most of what the shop sells carries its transport in the price.
-         The bare paper print does not, and the buyer is told the sum here
-         rather than meeting it at the till. The rule lives in shop.py and
-         arrives as data, so this only has to read it. */
-      var due = carriageOf(state.support, state.framing);
-      elFine.textContent = [
-        shop.edition,
-        shop.leadTime,
-        due ? "Shipping " + money(due) + ", added at checkout."
-            : "Shipping included."
+    var shownTotal = null, countRaf = 0;
+    function showTotal(v) {
+      window.cancelAnimationFrame(countRaf);
+      if (v === null) { elTotal.textContent = "—"; shownTotal = null; return; }
+      if (shownTotal === null || reduced) { shownTotal = v; elTotal.textContent = money(v); return; }
+      var a = shownTotal, t0 = window.performance.now();
+      (function step(t) {
+        var p = Math.min(1, (t - t0) / 650), e = 1 - Math.pow(1 - p, 3);
+        shownTotal = Math.round(a + (v - a) * e);
+        elTotal.textContent = money(shownTotal);
+        if (p < 1) { countRaf = window.requestAnimationFrame(step); }
+      })(t0);
+    }
+
+    function drawTotal() {
+      var n = finish(), c = combo(), total = priceNow();
+      showTotal(total);
+      elBuy.disabled = total === null;
+      var due = carriageOf(c.support, n.framing);
+      elFine.textContent = [shop.edition, shop.leadTime,
+        due ? "Shipping " + money(due) + ", added at checkout." : "Shipping included."
       ].filter(Boolean).join(" ");
     }
 
-    function carriageOf(sid, gid) {
-      var c = shop.carriage && shop.carriage[sid];
-      return (c && c[gid]) || 0;
+    function drawDims() {
+      var rec = photo(), n = finish(), fmt = formatNow();
+      var g = shape(fmt.edge, n, rec);
+      var parts = [Math.round(g.w) + " × " + Math.round(g.h) + " cm print"];
+      if (g.ow - g.w > 0.5) {
+        parts.push(Math.round(g.ow) + " × " + Math.round(g.oh) + " cm " +
+                   (n.mount === "paper" ? "sheet" : "overall"));
+      }
+      elDims.textContent = parts.join(" · ");
+      var what = [n.label];
+      if (n.supports.length > 1) {
+        var sup = byId(shop.supports, combo().support);
+        if (sup) { what.push(sup.label.toLowerCase()); }
+      }
+      stageEl.setAttribute("aria-label", rec.title + ": " + what.join(", ") + ", " + parts.join(", "));
     }
 
-    function priceOf(fid, sid, gid) {
-      var f = shop.formats.filter(function (x) { return x.id === fid; })[0];
-      if (!f || !f.prices[sid]) return null;
-      var p = f.prices[sid][gid];
-      return (p === null || p === undefined) ? null : p;
+    function drawPanel() {
+      drawHead(); drawMenus(); drawTotal(); drawDims(); drawSwatches();
     }
+
+    /* ---- moving between the sheet and the wall ---- */
+
+    function mastH() { return mast ? mast.offsetHeight : 0; }
+    function setAddress(id) {
+      try {
+        window.history.pushState(id ? { photo: id } : {}, "",
+          window.location.pathname + (id ? "?photo=" + id : ""));
+      } catch (e) {}
+    }
+    function photoFromAddress() {
+      try {
+        var id = new URLSearchParams(window.location.search).get("photo");
+        return byId(catalogue, id) ? id : null;
+      } catch (e) { return null; }
+    }
+    function toMake() {
+      var top = make.getBoundingClientRect().top + window.pageYOffset - mastH() - 14;
+      window.scrollTo(0, Math.max(0, top));
+    }
+
+    /* A copy of the photograph, laid over the page while the page changes
+       under it. It is sized to where it is going and drawn back to where
+       it starts, so it travels at the resolution it arrives at. */
+    function ghost(src, at) {
+      var g = document.createElement("img");
+      g.className = "shopghost";
+      g.alt = "";
+      g.src = src;
+      place(g, at);
+      document.body.appendChild(g);
+      return g;
+    }
+    function place(g, r) {
+      g.style.left = r.left + "px"; g.style.top = r.top + "px";
+      g.style.width = r.width + "px"; g.style.height = r.height + "px";
+    }
+    function fly(g, a, b, dur) {
+      place(g, b);
+      if (!g.animate || reduced) return Promise.resolve();
+      var sx = a.width / b.width, sy = a.height / b.height;
+      var dx = a.left - b.left, dy = a.top - b.top;
+      var anim = g.animate([
+        { transform: "translate(" + dx + "px," + dy + "px) scale(" + sx + "," + sy + ")" },
+        { transform: "translate(" + dx * 0.42 + "px," + (dy * 0.42 - 26) + "px) scale(" +
+            (sx + (1 - sx) * 0.58) + "," + (sy + (1 - sy) * 0.58) + ")", offset: 0.5 },
+        { transform: "none" }
+      ], { duration: dur, easing: "cubic-bezier(.72,0,.18,1)", fill: "both" });
+      return new Promise(function (res) {
+        anim.onfinish = res;
+        window.setTimeout(res, dur + 400);
+      });
+    }
+    function drop(g) {
+      if (!g || !g.parentNode) return;
+      if (!g.animate || reduced) { g.remove(); return; }
+      var a = g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, easing: "ease-out", fill: "forwards" });
+      a.onfinish = function () { g.remove(); };
+      window.setTimeout(function () { if (g.parentNode) g.remove(); }, 700);
+    }
+
+    var busy = false;
+    function choose(id, how) {
+      var rec = byId(catalogue, id);
+      if (!rec || busy) return;
+      busy = true;
+      state.photo = id;
+      hideError();
+      if (how === "push") { setAddress(id); }
+
+      var tile = how === "load" ? null : tileFor(id);
+      var timg = tile && tile.querySelector("img");
+      var r0 = timg && timg.getBoundingClientRect();
+      var onScreen = r0 && r0.width > 4 && r0.bottom > 0 && r0.top < window.innerHeight;
+      var g = onScreen && !reduced ? ghost(timg.currentSrc || timg.src, r0) : null;
+      var full = new Image();
+      full.src = fullOf(rec);
+      full.onload = function () { if (g && g.parentNode) { g.src = full.src; } };
+
+      Array.prototype.forEach.call(picker.querySelectorAll(".shoppick__item"), function (a) {
+        var on = a.dataset.photo === id;
+        a.classList.toggle("is-on", on);
+        if (on) { a.setAttribute("aria-current", "true"); } else { a.removeAttribute("aria-current"); }
+      });
+      if (tile) { tile.classList.add("is-lifted"); }
+      pickView.classList.add("is-leaving");
+
+      var started = window.performance.now();
+      getStage().then(function (st) {
+        var wait = g ? Math.max(0, 240 - (window.performance.now() - started)) : 0;
+        window.setTimeout(function () {
+          pickView.hidden = true;
+          pickView.classList.remove("is-leaving");
+          if (tile) { tile.classList.remove("is-lifted"); }
+          make.hidden = false;
+          make.classList.remove("is-arriving");
+          void make.offsetWidth;
+          make.classList.add("is-arriving");
+          drawPanel();
+          toMake();
+          st.setRuler(rulerFor(rec));
+          st.prepare(spec());
+          st.setPhoto(thumbOf(rec), fullOf(rec)).then(function () {
+            function land() {
+              st.reveal();
+              st.go(spec(), "enter");
+              drop(g);
+              busy = false;
+              checkStuck();
+            }
+            if (!g) { land(); return; }
+            fly(g, r0, st.photoRect(), 980).then(land);
+          }, function () { busy = false; });
+        }, wait);
+      }, function () { busy = false; });
+    }
+
+    function pickAgain(how) {
+      if (busy) return;
+      if (make.hidden) { pickView.hidden = false; return; }
+      busy = true;
+      if (how === "push") { setAddress(null); }
+      var rec = photo(), tile = rec && tileFor(rec.id);
+
+      function swap() {
+        make.hidden = true;
+        make.classList.remove("is-arriving", "is-leaving");
+        pickView.hidden = false;
+        if (tile && tile.scrollIntoView) { tile.scrollIntoView({ block: "center" }); }
+      }
+      if (!stage || !tile || reduced) { swap(); busy = false; return; }
+
+      stage.leave().then(function () {
+        var r1 = stage.photoRect();
+        var g = ghost(fullOf(rec), r1);
+        stage.hide();
+        make.classList.add("is-leaving");
+        window.setTimeout(function () {
+          swap();
+          var timg = tile.querySelector("img");
+          var r0 = timg.getBoundingClientRect();
+          fly(g, r1, r0, 820).then(function () {
+            g.remove();
+            tile.classList.add("is-landed");
+            window.setTimeout(function () { tile.classList.remove("is-landed"); }, 900);
+            try { tile.focus({ preventScroll: true }); } catch (e) {}
+            busy = false;
+          });
+        }, 220);
+      });
+    }
+
+    /* ---- what the visitor does ---- */
+
+    picker.addEventListener("click", function (e) {
+      var item = e.target.closest && e.target.closest(".shoppick__item");
+      if (!item || !item.dataset.photo) return;
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+      e.preventDefault();
+      choose(item.dataset.photo, "push");
+    });
+    // the full photograph starts loading the moment a pointer settles on it
+    picker.addEventListener("pointerover", function (e) {
+      var item = e.target.closest && e.target.closest(".shoppick__item");
+      var rec = item && byId(catalogue, item.dataset.photo);
+      if (rec && !item.dataset.warm) { item.dataset.warm = "1"; new Image().src = fullOf(rec); }
+    });
+
+    if (filter) {
+      filter.addEventListener("click", function (e) {
+        var tab = e.target.closest && e.target.closest(".shopfilter__tab");
+        if (!tab) return;
+        var want = tab.dataset.series;
+        Array.prototype.forEach.call(filter.querySelectorAll(".shopfilter__tab"), function (t) {
+          t.setAttribute("aria-pressed", t === tab ? "true" : "false");
+        });
+        Array.prototype.forEach.call(picker.querySelectorAll(".shoppick__group"), function (g) {
+          g.hidden = want !== "all" && g.dataset.series !== want;
+        });
+      });
+    }
+
+    elBack.addEventListener("click", function () { pickAgain("push"); });
+
+    window.addEventListener("popstate", function () {
+      var id = photoFromAddress();
+      if (id) { busy = false; choose(id, "pop"); } else { pickAgain("pop"); }
+    });
 
     form.addEventListener("change", function (e) {
       var input = e.target;
       if (!input.name || input.name.indexOf("mb-") !== 0) return;
       var key = input.name.slice(3);
+      var hadFocus = document.activeElement === input;
       state[key] = input.value;
       remember(key, input.value);
       hideError();
-      render();
+      drawPanel();
+      if (stage) { stage.go(spec(), key === "format" ? "size" : key === "support" ? "support" : "swap"); }
+      if (hadFocus && !document.body.contains(input)) {
+        var again = form.querySelector('input[name="' + input.name + '"][value="' + input.value + '"]');
+        if (again) { try { again.focus({ preventScroll: true }); } catch (err) { again.focus(); } }
+      }
     });
 
-    function hideError() { elError.hidden = true; elError.textContent = ""; }
+    var LIGHT = false;
+    try { LIGHT = window.localStorage.getItem("mb-wall") === "light"; } catch (e) {}
+    function setTone(on, now) {
+      LIGHT = on;
+      stageEl.classList.toggle("is-light", on);
+      form.classList.toggle("is-light", on);
+      elTone.setAttribute("aria-pressed", on ? "true" : "false");
+      try { window.localStorage.setItem("mb-wall", on ? "light" : "dark"); } catch (e) {}
+      if (stage) { stage.setTone(on, now); }
+    }
+    setTone(LIGHT, true);
+    elTone.addEventListener("click", function () { setTone(!LIGHT, false); });
 
+    function hideHint() { elHint.classList.add("is-gone"); }
+
+    /* On a phone the wall stays pinned under the masthead while the menus
+       scroll beneath it, so every choice is seen as it is made. */
+    var stuckQueued = false;
+    function checkStuck() {
+      if (stuckQueued) return;
+      stuckQueued = true;
+      window.requestAnimationFrame(function () {
+        stuckQueued = false;
+        work.classList.toggle("is-stuck",
+          !make.hidden && work.getBoundingClientRect().top <= mastH() + 1);
+      });
+    }
+    window.addEventListener("scroll", checkStuck, { passive: true });
+    function measureMast() { host.style.setProperty("--mast", mastH() + "px"); }
+    var resizing = null;
+    window.addEventListener("resize", function () {
+      window.clearTimeout(resizing);
+      resizing = window.setTimeout(function () {
+        measureMast();
+        if (!make.hidden && photo()) { drawSwatches(); }
+        checkStuck();
+      }, 160);
+    }, { passive: true });
+
+    function hideError() { elError.hidden = true; elError.textContent = ""; }
     function fail(message) {
       elError.hidden = false;
       elError.innerHTML = message +
@@ -648,30 +1254,22 @@
       elBuy.textContent = "Continue to payment";
     }
 
-    /* The browser is told the price only so it can show it. What it sends
-       is the choice — size, print, framing, which photograph — and the
-       server prices that again from shop.py before it charges anything. A
-       page that could name its own price would be a page anyone could
-       rewrite. */
+    /* The browser shows the price; the server charges it, from shop.py,
+       and is told only the choice. */
     form.addEventListener("submit", function (e) {
       e.preventDefault();
-      if (!state.fig) return;
       hideError();
+      var rec = photo();
+      if (!rec || priceNow() === null) return;
       elBuy.disabled = true;
       elBuy.textContent = "Opening checkout…";
-
-      var fig = state.fig;
+      var c = combo();
       fetch(shop.endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          photo: fig.dataset.id,
-          title: fig.dataset.title || "",
-          plate: fig.dataset.plate || "",
-          series: fig.dataset.series || "",
-          format: state.format,
-          support: state.support,
-          framing: state.framing,
+          photo: rec.id, title: rec.title, plate: rec.plate, series: rec.series,
+          format: formatNow().id, support: c.support, framing: c.framing,
           returnTo: window.location.href
         })
       }).then(function (r) {
@@ -687,59 +1285,9 @@
       });
     });
 
-    el.querySelector(".order__close").addEventListener("click", hide);
-
-    function show(fig) {
-      state.fig = fig;
-      elPlate.textContent = "Plate " + (fig.dataset.plate || "") +
-                            " · " + (fig.dataset.series || "");
-      elTitle.textContent = fig.dataset.title || "This photograph";
-      hideError();
-      elBuy.textContent = "Continue to payment";
-      render();
-
-      // opened before the file finished arriving: draw the sizes again
-      // the moment it can say what shape it is.
-      var shown = host.querySelector(".lightbox__img");
-      if (shown && !shown.naturalWidth) {
-        shown.addEventListener("load", function once() {
-          shown.removeEventListener("load", once);
-          if (state.fig === fig) render();
-        });
-      }
-
-      window.clearTimeout(hiding);
-      el.hidden = false;
-
-      /* The open state is set synchronously, and only the transition is
-         allowed to depend on the frame timer. Deferring the class itself
-         to requestAnimationFrame looked identical on a screen someone was
-         watching and failed everywhere else: in a background tab the frame
-         never comes, so the panel would be up while every control still
-         believed it was shut — and Escape, meaning "put this order away",
-         would close the photograph instead. Reading offsetHeight flushes
-         the layout so the browser still has an old state to animate from. */
-      void el.offsetHeight;
-      el.classList.add("is-open");
-      host.classList.add("is-ordering");
-      el.querySelector(".order__close").focus();
-    }
-
-    var hiding = null;
-    function hide() {
-      if (el.hidden) return;
-      el.classList.remove("is-open");
-      host.classList.remove("is-ordering");
-      window.clearTimeout(hiding);
-      hiding = window.setTimeout(function () { el.hidden = true; }, 420);
-      var btn = host.querySelector(".lightbox__order-btn");
-      if (btn) btn.focus();
-    }
-
-    return {
-      el: el, show: show, hide: hide,
-      isOpen: function () { return el.classList.contains("is-open"); }
-    };
+    measureMast();
+    var first = photoFromAddress();
+    if (first) { choose(first, "load"); }
   }
 
   var openable = Array.prototype.slice.call(
@@ -748,7 +1296,7 @@
   if (openable.length) {
     var box = null, boxImg, boxIndex, boxTitle, boxBrief, boxCount, boxPrev, boxNext;
     var at = -1, opener = null;
-    var loupe, loupeBtn, order = null;
+    var loupe, loupeBtn, orderLink = null;
 
     openable.forEach(function (fig) {
       var link = fig.querySelector("[data-expand]");
@@ -800,7 +1348,7 @@
           '<div class="lightbox__meta">' +
             '<p class="lightbox__count"></p>' +
             '<button class="lightbox__loupe-btn" type="button" aria-pressed="true">Loupe</button>' +
-            (shop ? '<button class="lightbox__order-btn" type="button">Order a print</button>' : "") +
+            (shop ? '<a class="lightbox__order-btn" href="prints.html" data-order-link>Order a print &rarr;</a>' : "") +
           "</div>" +
           '<p class="lightbox__title"></p>' +
           '<p class="lightbox__brief"></p>' +
@@ -818,18 +1366,14 @@
       loupeBtn = box.querySelector(".lightbox__loupe-btn");
       wireLoupe();
 
-      if (shop) {
-        order = makeOrder(box);
-        box.querySelector(".lightbox__order-btn")
-           .addEventListener("click", function () { order.show(openable[at]); });
-      }
+      orderLink = box.querySelector("[data-order-link]");
 
       box.querySelector(".lightbox__close").addEventListener("click", close);
       boxPrev.addEventListener("click", function () { open(at - 1); });
       boxNext.addEventListener("click", function () { open(at + 1); });
       box.addEventListener("click", function (e) {
         if (e.target !== box && !e.target.classList.contains("lightbox__stage")) return;
-        if (order && order.isOpen()) { order.hide(); } else { close(); }
+        close();
       });
       boxImg.addEventListener("load", function () { box.classList.add("is-ready"); });
       document.addEventListener("keydown", onBoxKey);
@@ -922,6 +1466,15 @@
       boxPrev.disabled = i === 0;
       boxNext.disabled = i === openable.length - 1;
 
+      /* The shop opens on the photograph you were looking at. Plates the
+         shop does not sell — published in a study rather than a series —
+         carry no link, because the till would refuse the order. */
+      if (orderLink) {
+        var sells = fig.dataset.sell === "1";
+        orderLink.hidden = !sells;
+        if (sells) { orderLink.href = "prints.html?photo=" + fig.dataset.id; }
+      }
+
       if (!root.classList.contains("lightbox-open")) {
         root.classList.add("lightbox-open");
         box.classList.add("is-open");
@@ -937,7 +1490,6 @@
 
     function close() {
       if (!box || !box.classList.contains("is-open")) return;
-      if (order) order.hide();
       box.classList.remove("is-open", "is-ready", "is-loupe");
       root.classList.remove("lightbox-open");
       if (opener) { opener.focus(); opener = null; }
@@ -948,20 +1500,12 @@
     function onBoxKey(e) {
       if (!box || !box.classList.contains("is-open")) return;
 
-      /* With the order panel up it is the panel that owns the keyboard.
-         Escape backs out of the choice rather than out of the photograph,
-         and the arrows stop walking the series — moving to another plate
-         under a half-filled order form would quietly change what you were
-         about to buy. */
-      var ordering = order && order.isOpen();
-
-      if (e.key === "Escape") { ordering ? order.hide() : close(); }
-      else if (e.key === "ArrowLeft") { if (!ordering) open(at - 1); }
-      else if (e.key === "ArrowRight") { if (!ordering) open(at + 1); }
+      if (e.key === "Escape") { close(); }
+      else if (e.key === "ArrowLeft") { open(at - 1); }
+      else if (e.key === "ArrowRight") { open(at + 1); }
       else if (e.key === "Tab") {                     // keep focus inside the viewer
-        var scope = ordering ? order.el : box;
         var stops = Array.prototype.filter.call(
-          scope.querySelectorAll(FOCUSABLE), function (b) {
+          box.querySelectorAll(FOCUSABLE), function (b) {
             return !b.disabled && b.offsetParent !== null;
           });
         if (!stops.length) return;

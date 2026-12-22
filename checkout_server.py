@@ -31,8 +31,6 @@ import urllib.parse
 import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
-import captions
-import photos
 import shop
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -77,29 +75,13 @@ PUBLIC_IMAGE_BASE = os.environ.get("PUBLIC_IMAGE_BASE", "").rstrip("/") \
 # Which photographs exist, and what each one is called, is settled here
 # rather than taken from the request. The browser sends a six-character id
 # and nothing it says about the picture is believed.
+#
+# The list itself comes from shop.catalogue(), which is also what build.py
+# renders the shop page from. One source, so a photograph the page offers
+# is a photograph this will sell, and a photograph it does not is refused
+# here too.
 
-def _catalogue():
-    out = {}
-    for files, series, caps in (
-        (photos.SHADOW, "Shadow", captions.SHADOW),
-        (photos.LIGHT, "Light", captions.LIGHT),
-        (photos.MONOCHROME, "Monochrome", captions.MONOCHROME),
-    ):
-        for i, fname in enumerate(files):
-            key = fname[:6]
-            if key in out:
-                continue
-            title, _brief = caps.get(key, ("", ""))
-            out[key] = {
-                "title": title or "Untitled",
-                "series": series,
-                "plate": i + 1,
-                "file": fname.replace("~mv2", ""),
-            }
-    return out
-
-
-CATALOGUE = _catalogue()
+CATALOGUE = shop.catalogue()
 
 ID_RE = re.compile(r"^[0-9a-f]{6}$")
 

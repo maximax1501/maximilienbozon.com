@@ -10,6 +10,7 @@ build makes the web copies in docs/images itself, capped at MAX_EDGE.
 
 import html
 import os
+import struct
 import shutil
 import subprocess
 import json
@@ -72,6 +73,69 @@ def thumb(fname):
     return src(fname, THUMB_EDGE)
 
 
+# ---------------------------------------------------------- proportions
+#
+# The shop draws a print to scale, which it can only do if it knows the
+# shape of each photograph. photos.py declares the ratios it knows, but it
+# does not know them all — LIGHT_AR is empty and Monochrome has no table at
+# all — so the shape is read from the file instead, which is never wrong
+# about it.
+#
+# Read, not measured: the width and height are written in the JPEG's own
+# start-of-frame header a few hundred bytes in. sips can report the same
+# thing but takes over a second per file, which is two minutes for this
+# folder; this is four milliseconds for all of it.
+
+_SOF = set(range(0xc0, 0xd0)) - {0xc4, 0xc8, 0xcc}
+
+
+def jpeg_size(path):
+    """(width, height) of a JPEG, or None if the file is not one.
+
+    Only the first stretch of the file is read. Every marker before the
+    start-of-frame carries its own length, so the header is walked segment
+    by segment rather than scanned byte by byte."""
+    try:
+        with open(path, "rb") as fh:
+            blob = fh.read(262144)
+    except OSError:
+        return None
+    if blob[:2] != b"\xff\xd8":
+        return None
+    i, n = 2, len(blob)
+    while i + 3 < n:
+        if blob[i] != 0xff:
+            i += 1
+            continue
+        marker = blob[i + 1]
+        if marker == 0xff:                      # fill byte between markers
+            i += 1
+            continue
+        if marker == 0x01 or 0xd0 <= marker <= 0xd9:
+            i += 2                              # these carry no length
+            continue
+        length = struct.unpack(">H", blob[i + 2:i + 4])[0]
+        if marker in _SOF and i + 9 <= n:
+            h, w = struct.unpack(">HH", blob[i + 5:i + 9])
+            return w, h
+        i += 2 + length
+    return None
+
+
+_RATIOS = {}
+
+
+def ratio_of(fname):
+    """How wide this photograph is for its height, from the web copy the
+    site actually serves. Read once per build and kept."""
+    key = fname[:6]
+    if key not in _RATIOS:
+        size = jpeg_size(os.path.join(OUT, "images",
+                                      fname.replace("~mv2", "")))
+        _RATIOS[key] = (size[0] / float(size[1])) if size else None
+    return _RATIOS[key]
+
+
 ROMAN = [
     (1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"),
     (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"),
@@ -87,14 +151,21 @@ def roman(n):
     return out
 
 
-NAV = [
+# The shop earns its place in the masthead only when there is a shop. With
+# OPEN off, or before a real price has been entered, prints.html is not
+# built and the link is not rendered — the site goes back to being a
+# portfolio with no loose ends in the navigation.
+SELLING = shop.OPEN and shop.priced()
+
+NAV = ([
     ("shadow.html", "Shadow"),
     ("light.html", "Light"),
     ("monochrome.html", "Monochrome"),
     ("projects.html", "Projects"),
+] + ([("prints.html", "Prints")] if SELLING else []) + [
     ("about.html", "About"),
     ("contact.html", "Contact"),
-]
+])
 
 
 def masthead(current):
@@ -167,7 +238,11 @@ def shop_data():
     return '<script type="application/json" id="shop-data">%s</script>\n' % payload
 
 
-def page(title, desc, body, current, hero_image=None, intro=False):
+def page(title, desc, body, current, hero_image=None, intro=False,
+         extra=""):
+    """One page. `extra` is dropped in beside the price list at the
+    foot — the shop uses it for its catalogue, which only that page
+    needs and every other page would carry for nothing."""
     og = ""
     if hero_image:
         og = '\n  <meta property="og:image" content="%s">' % src(hero_image, 1200)
@@ -204,7 +279,7 @@ def page(title, desc, body, current, hero_image=None, intro=False):
 %(body)s
 </main>
 %(colophon)s
-%(shop)s<script src="assets/js/site.js" defer></script>
+%(shop)s%(extra)s<script src="assets/js/site.js" defer></script>
 </body>
 </html>
 """ % {
@@ -212,7 +287,7 @@ def page(title, desc, body, current, hero_image=None, intro=False):
         "arm": OVERTURE_ARM if intro else "",
         "overture": OVERTURE if intro else "",
         "masthead": masthead(current), "body": body, "colophon": colophon(),
-        "shop": shop_data(),
+        "shop": shop_data(), "extra": extra + "\n" if extra else "",
     }
 
 
@@ -275,9 +350,15 @@ def plate(fname, index, series, ratios=None, caps=None, numeral=None, home=None)
     mark = ('<a class="plate__series" href="%s">%s &rarr;</a>' % (home, series)
             if home else '<span class="plate__series">%s</span>' % series)
 
+    # Only a photograph the shop will actually sell gets an order link in
+    # the viewer. A plate published only in a study is not in the
+    # catalogue, and offering a print of it would walk the visitor into a
+    # refusal at the till.
+    sell = ' data-sell="1"' if fname[:6] in SELLABLE else ""
+
     return """  <figure class="plate plate--%(cls)s reveal" id="plate-%(anchor)s"%(ar_fig)s
     data-title="%(title)s" data-brief="%(brief)s" data-plate="%(numeral)s"
-    data-series="%(series)s" data-full="%(full)s" data-id="%(anchor)s"%(ar_data)s>
+    data-series="%(series)s" data-full="%(full)s" data-id="%(anchor)s"%(ar_data)s%(sell)s>
     <div class="plate__frame"%(ar_frame)s>
       <img src="%(src)s"%(srcset)s alt="%(alt)s" loading="lazy" decoding="async">
       <a class="plate__expand" href="%(full)s" data-expand aria-label="%(label)s">
@@ -294,6 +375,7 @@ def plate(fname, index, series, ratios=None, caps=None, numeral=None, home=None)
     </figcaption>
   </figure>""" % {
         "cls": cls, "ar_fig": ar_fig, "ar_frame": ar_frame, "ar_data": ar_data,
+        "sell": sell,
         "src": src(fname), "srcset": srcset(fname), "full": src(fname, 2400),
         "alt": esc(alt), "label": esc(expand_label), "numeral": numeral,
         "series": series, "title": esc(title), "brief": esc(brief),
@@ -841,6 +923,173 @@ def build_contact():
         body, "contact.html"))
 
 
+# ------------------------------------------------------------------ shop
+#
+# The shop is a room, not a drawer. It was a panel that slid out of the
+# lightbox once you had found the expand control and then the order button
+# inside it — three guesses deep, which is no way to sell anything. So it
+# is a page with a name in the masthead: pick a photograph off the contact
+# sheet, watch it go up on a wall in whichever finish you are considering,
+# and read the price of that exact thing.
+#
+# What the page is given is a catalogue and a price list, both as JSON, and
+# nothing else. It holds no prices and no markup for the finishes — site.js
+# draws those from shop.py, so a change to a number or a mat width there
+# reaches this page without a template being touched.
+
+SELLABLE = set(shop.catalogue())
+
+
+def shop_catalogue():
+    """Every photograph on offer, in series order, as the page needs it.
+
+    The proportions travel with it: the simulation cannot draw a print to
+    scale without knowing whether the picture is tall or wide, and reading
+    that here means the page is never waiting on an image to load before
+    it can show a size."""
+    cat = shop.catalogue()
+    order = {"Shadow": 0, "Light": 1, "Monochrome": 2}
+    items = []
+    for pid, rec in sorted(cat.items(),
+                           key=lambda kv: (order.get(kv[1]["series"], 9),
+                                           kv[1]["plate"])):
+        items.append({
+            "id": pid,
+            "file": rec["file"],
+            # the contact-sheet copy, which step II hangs first while the
+            # full photograph loads — the visitor has just seen it, so it
+            # is already in the cache
+            "thumb": thumb(rec["file"]),
+            "title": rec["title"],
+            "brief": rec["brief"],
+            "series": rec["series"],
+            "plate": roman(rec["plate"]),
+            "ar": round(ratio_of(rec["file"]) or 1.5, 4),
+        })
+    return items
+
+
+def shop_catalogue_data(items):
+    payload = json.dumps(items, separators=(",", ":"), ensure_ascii=False)
+    payload = payload.replace("</", "<\\/")
+    return ('<script type="application/json" id="shop-catalogue">%s</script>'
+            % payload)
+
+
+def shop_picker(items):
+    """Step I: the contact sheet the photograph is chosen from.
+
+    Each item is a real link to the plate where it is published, so with no
+    JavaScript at all a visitor who clicks one is taken to the photograph
+    rather than to nothing. site.js intercepts the click and moves on to
+    step II with that photograph instead."""
+    home = {}
+    for slug, title, files, _note, _ratios, _caps in SERIES:
+        for f in files:
+            home.setdefault(f[:6], "%s#plate-%s" % (slug, f[:6]))
+
+    groups = []
+    for _slug, title, _files, _note, _ratios, _caps in SERIES:
+        tiles = []
+        for it in items:
+            if it["series"] != title:
+                continue
+            tiles.append(
+                '<a class="shoppick__item" href="%s" data-photo="%s" '
+                'style="--ar: %.4f">'
+                '<img src="%s" alt="" loading="lazy" decoding="async">'
+                '<span class="shoppick__num" aria-hidden="true">%s</span>'
+                '<span class="shoppick__cap">%s</span></a>'
+                % (home.get(it["id"], "#"), it["id"], it["ar"],
+                   thumb(it["file"]), it["plate"], esc(it["title"])))
+        if tiles:
+            groups.append(
+                '<div class="shoppick__group" data-series="%s">'
+                '<p class="pindex__label label">%s <span>%d</span></p>'
+                '<div class="shoppick__strip">%s</div></div>'
+                % (esc(title), esc(title), len(tiles), "".join(tiles)))
+
+    tabs = "".join(
+        '<button class="shopfilter__tab" type="button" data-series="%s"%s>%s</button>'
+        % (esc(name), ' aria-pressed="true"' if name == "all" else
+           ' aria-pressed="false"', esc(label))
+        for name, label in ([("all", "All")] +
+                            [(s[1], s[1]) for s in SERIES]))
+
+    return """<div class="shopfilter" data-filter role="group" aria-label="Filter by series">
+%s
+</div>
+<div class="shoppick" data-pick>
+%s
+</div>""" % (tabs, "\n".join(groups))
+
+
+def build_shop():
+    """prints.html — the shop.
+
+    One page that never sends the visitor anywhere else. It opens on a
+    contact sheet of every photograph for sale. Choosing one lifts it off
+    the sheet and carries it, in one movement, onto a wall where it hangs
+    large; the ways it can be made come in beside it. Each choice there is
+    acted out on the wall — the frame is assembled round the print, the
+    caisse rises out of the wall, the acrylic settles on the face — in a
+    three-dimensional scene drawn by site.js and shop3d.js.
+
+    All of that is built in the browser, so the page itself carries only
+    the contact sheet and an empty place for the rest. Without JavaScript
+    the sheet still works: every photograph is a link to its plate.
+
+    The address holds the choice (?photo=), so the lightbox can open the
+    shop on a photograph, and the back button lays it back on the sheet.
+
+    Built only when there is something to sell. shop.OPEN off, or no price
+    entered, and this page does not exist and nothing links to it.
+    """
+    items = shop_catalogue()
+
+    body = """<section class="pagehead shell">
+  <p class="label">Prints</p>
+  <h1 class="pagehead__title">On your<br><em>wall</em></h1>
+  <p class="pagehead__note">Choose a photograph. It comes up large on a wall,
+  and beside it the ways it can be made — choose one and watch the print
+  become that object. Printed to order in Paris.</p>
+</section>
+
+<section class="shop shell" data-shop aria-label="Prints">
+  <div class="shop__pick" data-pick-view>
+    <div class="pagehead__rule pagehead__rule--section">
+      <span class="label">Choose a photograph</span>
+      <hr class="hairline">
+      <span class="label shop__count">%(count)d</span>
+    </div>
+    <noscript>
+      <p class="shop__noscript">The shop previews and prices a print in the
+      browser, which needs JavaScript. Tell me which photograph, which size
+      and which finish through the <a href="contact.html">contact page</a>
+      and I will quote it by hand.</p>
+    </noscript>
+%(picker)s
+  </div>
+  <div class="shop__make" data-make hidden></div>
+</section>
+
+<div class="onward shell">
+  <span class="label">Commissions, exhibitions, anything else</span>
+  <a href="contact.html">Get in touch &rarr;</a>
+</div>""" % {
+        "count": len(items),
+        "picker": shop_picker(items),
+    }
+
+    write("prints.html", page(
+        "Prints — Maximilien Bozon",
+        "Photographic prints by Maximilien Bozon on fine art paper or "
+        "acrylic, framed, in a caisse americaine or unframed, printed to "
+        "order in Paris.",
+        body, "prints.html",
+        extra=shop_catalogue_data(items)))
+
+
 def build_order_complete():
     """Where Stripe returns a buyer after a successful payment.
 
@@ -879,6 +1128,7 @@ def build_extras():
     pages = (["", "shadow.html", "light.html", "monochrome.html",
               "projects.html"]
              + [p[0] for p in PROJECTS]
+             + (["prints.html"] if SELLING else [])
              + ["about.html", "contact.html"])
     urls = "\n".join(
         "  <url><loc>%s/%s</loc></url>" % (SITE_URL, p) for p in pages)
@@ -1024,6 +1274,8 @@ def main():
             globals()[fn]()
     build_about()
     build_contact()
+    if SELLING:
+        build_shop()
     build_order_complete()
     build_404()
     build_extras()

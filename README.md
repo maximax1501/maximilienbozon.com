@@ -14,7 +14,7 @@ Everything from the old site is here: **Shadow** (36), **Light** (24),
 docs/                 ← this is the website. GitHub Pages serves this folder.
   index.html
   shadow.html  light.html  monochrome.html
-  notice-it.html  about.html  contact.html  404.html
+  notice-it.html  prints.html  about.html  contact.html  404.html
   sitemap.xml  robots.txt
   assets/css/site.css
   assets/js/site.js
@@ -198,11 +198,73 @@ in the markup underneath.
 
 ## Selling prints
 
-Click a photograph, and the viewer that opens now carries **Order a print**
-in its bottom bar. That opens a panel beside the picture: a size, a
-material, a framing, a price that adds up as you choose, and a button
-through to Stripe's own payment page. The photograph stays on screen the
-whole time, because that is the thing being bought.
+The shop is one page — **Prints**, in the masthead — and the visitor never
+leaves it. It opens on a contact sheet of every photograph for sale.
+Choose one and its thumbnail lifts off the sheet and flies, growing, onto
+a lit wall on the left; the price list comes in on the right, six
+finishes:
+
+1. **Fine art print** — the sheet alone
+2. **Caisse américaine** — the paper print in a black caisse
+3. **Framed, museum glass** — mat and wood moulding, under museum glass
+4. **Framed, standard glass** — the same frame, under clear glass
+5. **Plexiglass** — face-mounted under acrylic, frameless, with a hanging
+   rail on the back
+6. **Plexiglass, caisse américaine** — the acrylic facemount in the black
+   caisse
+
+Each finish in the list carries a small drawing of that photograph in that
+finish, so they can be compared before any is chosen.
+
+The wall is a real 3D scene (Three.js, vendored in
+`docs/assets/js/vendor/three.module.min.js`, drawn by
+`docs/assets/js/shop3d.js`), a dark neutral grey lit by a single spot that
+casts real shadows, with a soft halo of light on the wall behind the piece
+so that a black caisse reads against it instead of sinking into the dark.
+`HALO` at the top of `shop3d.js` sets how strong that halo is. The lamp
+lights the wall but does not tint the photograph: the print is
+matte, reflects nothing, and shows the tones of its file, blacks included,
+however the piece is turned; only glass and acrylic reflect, and what
+they give back is neutral light. If the photographs ever look lighter or
+darker on that wall than they are, `PHOTO_LIT` and `PHOTO_GLOW` at the
+top of `shop3d.js` set how much of the picture comes from the lamp and
+how much is its own.
+
+Each choice is animated as the object being made: for a frame the mat
+grows out of the photograph, the four mouldings fly in one after
+another and seat, then the glass drops in; the caisse rises out of the
+wall around the print; the acrylic slides on and a highlight sweeps
+across it. Museum glass and standard glass differ the way they do in a
+gallery: the standard glass carries a soft diagonal reflection, the
+museum glass next to none — switch from one to the other and the pane
+lifts out and the other drops in. Under the plexiglass a small drawing in
+section shows how it hangs: the rail bonded to the back comes in above a
+nail, drops over it and settles. The camera swings a little to show the depth, then comes back
+square on. Drag the stage to turn the piece. Change the size and it
+grows against the same ruler, so 40 beside 100 is a real difference rather
+than two pictures drawn the same comfortable size. The stage stays in view
+while the menus scroll — beside them on a wide screen, pinned above them
+on a phone. Where WebGL is missing, the same page shows a flat drawing
+instead; with reduced motion asked for, every change is immediate.
+
+The address carries the photograph (`prints.html?photo=…`), so the back
+button returns to the contact sheet (the photograph flies back into its
+place), and a link can open the shop straight on one photograph. A size
+the chosen finish is not made in (the framed print stops at 80 cm) is
+shown struck through, and the nearest one is priced instead; go back to a
+finish that is made in it and the size asked for comes back.
+
+Everything on that wall is built to scale from real centimetres — the
+moulding is as wide as the moulding, the mat is as wide as the mat — and a
+dimension line under the piece gives the print size and the outer size,
+which is the number you measure a wall with. A **light wall** switch puts
+it against a light grey room instead of the dark, which is the only way to
+judge a dark frame.
+
+Clicking a photograph still opens it full screen, and the viewer carries
+**Order a print** — now a link that opens the shop on that photograph.
+Plates published only in a study are not for sale, and carry no link,
+because the till would refuse them.
 
 ### The one file you edit
 
@@ -212,7 +274,7 @@ project holds a number.
 
 ```python
 FORMATS = [
-    {"id": "40",  "edge": 40,  "paper": 180, "plexi": 260, "frame": 120},
+    {"id": "40",  "edge": 40,  "paper": 60,  "plexi": 260},
     ...
 ]
 ```
@@ -220,25 +282,49 @@ FORMATS = [
 `edge` is the **longest side in centimetres**, not a fixed rectangle. Your
 photographs are not all the same shape, so a fixed 50×70 would crop a
 portrait to fit a frame. Giving the long side and letting the short side
-follow means every print is the picture as you made it — and the panel
+follow means every print is the picture as you made it — and the shop
 shows each buyer the real dimensions of the plate in front of them, worked
 out from that photograph's own proportions.
 
-Three prices per size, then:
+Two prices per size, one per material:
 
 - `paper` — printed on fine art paper
 - `plexi` — face-mounted on plexiglass
-- `frame` — what the caisse américaine adds, on top of either
 
-`SUPPORTS` and `FRAMINGS` name those options and describe them in one line
-each. A framing lists which materials it may be combined with, so a pairing
-you don't offer simply cannot be chosen. `SHIPPING` sets the bands Stripe
-offers at checkout. `OPEN = False` switches the whole thing off and the
+Framing is priced separately, in `FRAMINGS`, because the two frames cost
+nothing like the same thing. Each carries a `supplement` per size:
+
+- `caisse` — the caisse américaine (black), on either material
+- `cadre` — a hand-cut mat under standard glass in a wood moulding, on
+  paper only, and **not made beyond 80 cm**
+- `cadre-musee` — the same frame under museum glass, same limits. **Its
+  supplement is provisional** — the standard frame plus an estimate for
+  the glass — and is marked so in the file; put your framer's quote in
+  before the shop opens.
+
+A size missing from a `supplement` is a size that frame is not made in, and
+the shop will not sell it: the row appears struck through in the menu and
+the server refuses the order. That is how the 100 cm framed print is kept
+off the page — the framer stops there, so the shop stops there.
+
+`FINISHES` is what the buyer actually chooses between, and what the wall
+draws. Each one is a (material, framing) pair under a name, plus the real
+centimetres the drawing needs — how wide the mat is cut, how deep the
+shadow gap runs, how far the piece stands off the wall. `glass` says which
+glass the wall draws (`museum` or `standard`), and `hanger: True` shows
+the hanging drawing under the stage. Nothing is priced
+there; the price still comes from the two tables above, so the shop can
+never show a combination the till would refuse.
+
+`SUPPORTS` names the materials and describes each in one line. `SHIPPING`
+sets the bands Stripe offers at checkout. `OPEN = False` switches the whole
+thing off — the page is not built, the link leaves the masthead, and the
 plates go back to being plates.
 
-**The prices in the file now are placeholders.** They are there so the panel
-has something to show. Replace them before anyone but you can reach the
-site.
+**The prices in the file now come from WhiteWall's list, times 2.5**, with
+the sourcing written out above each table. One number is interpolated
+rather than read — the mat-and-glass frame at 40 cm — and says so. Check
+them against your own framer before anyone but you can reach the site.
 
 ### Running it
 
@@ -290,7 +376,7 @@ The smallest honest options:
 
 If you'd rather not run anything at all, Stripe **Payment Links** are the
 way: make one link per size-and-material combination in the dashboard and
-have the panel send people to the matching link. You lose the per-photograph
+have the shop send people to the matching link. You lose the per-photograph
 line on the receipt — the payment records which plate it was, but the buyer
 sees a generic product name — and every price change becomes dashboard work
 instead of one line in `shop.py`. That is the trade.
