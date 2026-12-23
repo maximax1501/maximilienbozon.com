@@ -735,6 +735,35 @@ html.overture-armed { overflow: hidden; }
   font-size: clamp(1.05rem, 1.5vw, 1.25rem); font-style: italic;
 }
 
+/* A title held to one line: it shrinks with the screen instead of breaking. */
+.pagehead__title--line { white-space: nowrap; font-size: min(var(--t-page), 10.6vw); }
+
+/* How the shop works, read across in one breath: four short steps, each
+   with its numeral, joined by a hairline that runs on to the next. */
+.steps {
+  list-style: none; margin: 0 0 2.4rem; padding: 0;
+  display: flex; flex-wrap: wrap; align-items: baseline;
+  gap: 0.7rem 0;
+  font-family: "Spectral", serif; font-style: italic;
+  font-size: clamp(1.05rem, 1.5vw, 1.3rem); color: var(--vellum);
+}
+.steps li { display: flex; align-items: baseline; white-space: nowrap; }
+.steps li:not(:last-child)::after {
+  content: ""; display: inline-block; vertical-align: middle;
+  width: clamp(1.6rem, 4vw, 3.6rem); height: 1px; margin: 0 clamp(0.8rem, 1.6vw, 1.3rem);
+  background: var(--rule); transform: translateY(-0.3em);
+}
+.steps__num {
+  font-family: "Archivo", system-ui, sans-serif; font-style: normal;
+  font-size: var(--t-label); font-weight: 500; letter-spacing: 0.22em;
+  color: var(--ash-dim); margin-right: 0.6rem;
+}
+.steps li:last-child { color: var(--lamp); }
+@media (max-width: 34rem) {
+  .steps { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem 1rem; }
+  .steps li:not(:last-child)::after { display: none; }
+}
+
 .pagehead__rule { display: flex; align-items: center; gap: 1rem; color: var(--ash-dim); }
 .pagehead__rule .hairline { flex: 1; }
 

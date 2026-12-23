@@ -8,7 +8,9 @@
 # Prices are in euros, as you would write them on a price list. They are
 # converted to cents once, in cents(), so nobody has to think in cents.
 
+import math
 import os
+import struct
 
 import captions
 import photos
@@ -61,38 +63,15 @@ OPEN = True
 #
 #   id     used in the payment record; keep it stable once you have sold one
 #   edge   longest side, in centimetres
-#   paper  price on fine art paper
-#   plexi  price face-mounted on plexiglass
 #
-# Framing is not priced here. Each entry in FRAMINGS below carries its own
-# supplement per size, because the two frames this shop offers do not cost
-# anything like the same thing and one of them is not made at every size.
-#
-# The numbers are WhiteWall's list price for the same piece, multiplied by
-# 2.5 and rounded to the nearest five euros. Read from whitewall.com/fr on
-# 18 September 2026, prices TTC, carriage excluded.
-#
-# A format here is a longest edge, but WhiteWall sells rectangles, so each
-# row is priced against the smallest standard 3:2 size whose long side
-# reaches this edge — 45x30, 60x40, 90x60, 105x70. The catalogue entries
-# behind each column:
-#
-#   paper  Impression Fine Art, Hahnemuehle Photo Rag
-#          24,95 / 33,95 / 68,95 / 91,95
-#   plexi  Tirage photo sous Plexi — Fuji Crystal Archive brillant sous
-#          verre acrylique 2 mm, 103,95 / 141,95 / 271,95 / 352,95
-#
-# One thing the 3:2 reference does not cover, worth knowing before you
-# quote a plate that is not a 3:2: a square print is the same long edge but
-# half again the area, and WhiteWall charges for area. A 100x100 under
-# plexi in its frame is 538,95 against the 463,95 of the 105x70 this row is
-# priced on. The 2.5 absorbs it — you would still be near 2.1 — but it is
-# not free.
+# Nothing is priced here: what a print costs is worked out from its area,
+# in PRICES below, because two photographs with the same long edge are not
+# the same amount of print.
 FORMATS = [
-    {"id": "40",  "edge": 40,  "paper": 60,  "plexi": 260},
-    {"id": "60",  "edge": 60,  "paper": 85,  "plexi": 355},
-    {"id": "80",  "edge": 80,  "paper": 170, "plexi": 680},
-    {"id": "100", "edge": 100, "paper": 230, "plexi": 880},
+    {"id": "40",  "edge": 40},
+    {"id": "60",  "edge": 60},
+    {"id": "80",  "edge": 80},
+    {"id": "100", "edge": 100},
 ]
 
 # ---------------------------------------------------------------- supports
@@ -113,40 +92,9 @@ SUPPORTS = [
 # `supports` lists which of the above a framing may be combined with, so a
 # combination you do not offer simply cannot be chosen.
 #
-# `supplement` is what the framing adds, per format id, on top of the print.
-# A size missing from it is a size that frame is not made in — and a
-# combination with no price is one the shop will not sell, in the menus and
-# at the till both, because price() returns None for it.
-#
-# Where these come from, same source and same 2.5 as the print prices:
-#
-#   caisse  the same tirage in a Bale 15 mm shadow-gap frame,
-#           185,95 / 225,95 / 370,95 / 463,95, less the plexi print price
-#           above — so 82 / 84 / 99 / 111 for the framing alone, which is
-#           what is multiplied here. WhiteWall bills the frame separately
-#           from the tirage it surrounds, so the same supplement is right
-#           on paper and on acrylic.
-#
-#   cadre   conventional wood moulding with a passe-partout, under standard
-#           clear glass, which is how WhiteWall frames fine art paper and
-#           which costs far more: 156 at 60x40 and 201 at 90x60, and they
-#           do not offer it beyond 90x60. Hence no 100 cm row — the shop
-#           stops where the framer stops rather than quoting something
-#           nobody will make.
-#
-#           The 45x30 price is NOT read from the catalogue; WhiteWall does
-#           not list one. 145 is interpolated from the two prices above
-#           against the Bale frame at the same sizes, which run 1.86x and
-#           2.03x of it. Replace it with a real quote from your framer
-#           before you lean on it.
-#
-#   cadre-musee
-#           the same frame and mat under museum glass (anti-reflective,
-#           UV-filtering). PROVISIONAL: these supplements are not read from
-#           any catalogue. They are the standard-glass supplement plus about
-#           300 euros a square metre of glass at the frame's outside size,
-#           rounded to five euros (+60 / +115 / +195). Replace them with your
-#           framer's quote before the shop goes live.
+# Framing is not priced here either: every (support, framing) pair has its
+# own row in PRICES below, and a pair or a size with no row there is one
+# the shop will not sell.
 #
 # The caisse is black: black-lacquered wood, which is what the shop draws.
 #
@@ -158,25 +106,20 @@ SUPPORTS = [
 FRAMINGS = [
     {"id": "none", "label": "Unframed",
      "note": "Shipped flat, ready for your own framer.",
-     "supports": ["paper", "plexi"],
-     "supplement": {}},
+     "supports": ["paper", "plexi"]},
     {"id": "cadre", "label": "Framed, standard glass",
      "note": "Hand-cut mat, clear glass, dark wood moulding.",
      "supports": ["paper"],
-     "supplement": {"40": 365, "60": 390, "80": 505},
      "mat": {"min": 4.5, "edge": 0.06},
      "moulding": {"min": 2.0, "edge": 0.022}},
     {"id": "cadre-musee", "label": "Framed, museum glass",
      "note": "Hand-cut mat, museum glass, dark wood moulding.",
      "supports": ["paper"],
-     # PROVISIONAL — see the note above; replace with a real quote.
-     "supplement": {"40": 425, "60": 505, "80": 700},
      "mat": {"min": 4.5, "edge": 0.06},
      "moulding": {"min": 2.0, "edge": 0.022}},
     {"id": "caisse", "label": "Caisse américaine",
      "note": "Black floater frame, the print set back from the edge.",
      "supports": ["paper", "plexi"],
-     "supplement": {"40": 205, "60": 210, "80": 250, "100": 280},
      "gap": {"min": 0.8, "edge": 0.009},
      "moulding": {"min": 1.8, "edge": 0.02}},
 ]
@@ -188,8 +131,8 @@ FRAMINGS = [
 # anybody pictures.
 #
 # A finish is not a seventh thing to price. It is a (support, framing)
-# pair under one name, and the price still comes from the two tables
-# above — so nothing can be shown here that the till would refuse. Some
+# pair under one name, and the price still comes from that pair's row in
+# PRICES below — so nothing can be shown here that the till would refuse. Some
 # are the same framing told apart by the print (a pigment print and an
 # acrylic facemount are not the same object to look at, in a caisse or
 # out of one), and two are the same frame told apart by its glass.
@@ -234,6 +177,81 @@ FINISHES = [
      "float": 4.0},
 ]
 
+# ----------------------------------------------------------------- prices
+#
+# A print is priced by the square metre, because the photographs are not
+# one shape. At a 60 cm long edge a 3:2 is 60 x 40, 0.24 m2, while a nearly
+# square plate is 60 x 58 and half as much print again, and a panorama is
+# 60 x 21. Pricing by the long edge alone charged all three the same.
+#
+# PRICE is what you sell a 3:2 photograph for, finish by finish and size by
+# size: the one table to edit. From each figure the shop works out a price
+# per m2 — the figure over the area of a 3:2 at that long edge, which is
+# what REFERENCE_RATIO says — and charges every photograph for its own area
+# at that rate, rounded to the nearest ROUND_TO. A 3:2 sells for exactly the
+# figure below, a squarer plate for more, a panorama for less.
+#
+# The rate is per size, not one per finish, because a print costs less per
+# m2 as it grows — a small one carries the same handling, packing and frame
+# corners as a big one — and the prices below follow that.
+#
+# A size missing from a row is a size the shop does not sell, in the menus
+# and at the till both. A pair with no row at all is not sold either.
+# Museum glass stops at 80 cm: Art Photo Lab makes the matted frame up to a
+# 60 x 90 print and no larger.
+#
+# Set on 22 December 2026, against COST below.
+ROUND_TO = 5
+REFERENCE_RATIO = 1.5
+
+PRICE = {
+    ("paper", "none"):        {"40": 75,  "60": 100, "80": 150,  "100": 250},
+    ("paper", "caisse"):      {"40": 300, "60": 400, "80": 600,  "100": 750},
+    ("paper", "cadre-musee"): {"40": 400, "60": 600, "80": 1000},
+    ("paper", "cadre"):       {"40": 250, "60": 350, "80": 450,  "100": 600},
+    ("plexi", "none"):        {"40": 260, "60": 350, "80": 700,  "100": 900},
+    ("plexi", "caisse"):      {"40": 400, "60": 550, "80": 850,  "100": 1150},
+}
+
+# COST is what the labs charge for the same 3:2 piece. It is kept here so the
+# margin can be read beside the price, and nothing is computed from it.
+# Public prices, TTC, carriage excluded, read on 22 December 2026 at
+# 40 x 26.67, 60 x 40, 80 x 53.33 and 100 x 66.67. What each row is:
+#
+#   paper / none         Labophotos, Hahnemühle Photo Rag 308 g
+#   paper / caisse       Labophotos, the same print mounted on Dibond 3 mm
+#                        (the lab will not set paper in a caisse unmounted)
+#                        in the black wood caisse américaine: print
+#                        + 36,95 / 43,95 / 71,95 / 103,95 Dibond
+#                        + 71,95 / 98,95 / 120,95 / 147,95 caisse
+#   paper / cadre-musee  Art Photo Lab (art-photo-lab.com), since Labophotos
+#                        sells no museum glass and no mat online: "Tirage
+#                        Fine Art & Encadrement standard", Photo Rag 308,
+#                        UltraChrome HDX inks, a white 1,4 mm window mat
+#                        (outside 40 x 50, 50 x 70, 70 x 100), Nielsen Alpha
+#                        anthracite wood veneer, True Color UV70 museum glass;
+#                        140,23 / 221,96 / 383,17 HT. They recommend acrylic
+#                        over glass from 60 x 80 for the journey, which the
+#                        80 cm piece is past.
+#   paper / cadre        Labophotos, the print in the black Nielsen Fortuna
+#                        frame; glossy acrylic, the nearest thing to standard
+#                        glass, is "on request", and there is no mat
+#   plexi / none         Labophotos, Plexi'Collage 5 mm (the fine art print
+#                        bonded under acrylic, Dibond behind) on the hidden
+#                        aluminium hanging frame, the rail the shop draws:
+#                        83,95 / 125,95 / 222,95 / 324,95 plexi
+#                        + 23,95 / 35,95 / 49,95 / 62,95 hanging frame
+#   plexi / caisse       Labophotos, the same Plexi'Collage in the black wood
+#                        caisse, which hangs by itself
+COST = {
+    ("paper", "none"):        {"40": 29.95,  "60": 38.95,  "80": 67.95,  "100": 106.95},
+    ("paper", "caisse"):      {"40": 138.85, "60": 181.85, "80": 260.85, "100": 358.85},
+    ("paper", "cadre-musee"): {"40": 168.28, "60": 266.35, "80": 459.80},
+    ("paper", "cadre"):       {"40": 85.90,  "60": 114.90, "80": 179.90, "100": 250.90},
+    ("plexi", "none"):        {"40": 107.90, "60": 161.90, "80": 272.90, "100": 387.90},
+    ("plexi", "caisse"):      {"40": 155.90, "60": 224.90, "80": 343.90, "100": 472.90},
+}
+
 # What is printed under the price. Say the true thing; leave it empty to
 # show nothing.
 EDITION = "Printed to order in Paris. Signed on the reverse."
@@ -246,10 +264,11 @@ LEAD_TIME = "Allow two to three weeks."
 #
 # Everything the shop sells carries its transport in the price already —
 # except the bare paper print, which is the only thing cheap enough that a
-# parcel would eat the margin. A 40 cm paper print sells for 60 against
-# 24,95 of printing; absorbing 15 of carriage would leave 20, a third of
-# what every other row holds. So that one combination adds the carriage at
-# checkout and the rest do not.
+# parcel would eat the margin. Labophotos ships free from 200 euros and
+# charges 11,95 to 19,95 below that; a 40 cm 3:2 paper print sells for 75
+# against 29,95 of printing, and absorbing the parcel would take a third
+# of what is left. So that one combination adds the carriage at checkout
+# and the rest do not.
 #
 # The band also decides where a parcel may go: checkout_server.py builds
 # its allowed countries from this list, so France alone is what Stripe
@@ -266,6 +285,79 @@ CARRIAGE_PAID_BY = [("paper", "none")]
 
 # ------------------------------------------------------------------ logic
 # Below here is machinery, not settings. You should not need to edit it.
+
+# The shape of each photograph, which the price now depends on, is read
+# from the web copy in docs/images — the same file the page shows, and one
+# the checkout server carries too, so the price list and the till measure
+# the same picture.
+#
+# Read, not measured: the width and height are written in the JPEG's own
+# start-of-frame header a few hundred bytes in. sips can report the same
+# thing but takes over a second per file, which is two minutes for this
+# folder; this is four milliseconds for all of it.
+
+IMAGES = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                      "docs", "images")
+
+_SOF = set(range(0xc0, 0xd0)) - {0xc4, 0xc8, 0xcc}
+
+
+def jpeg_size(path):
+    """(width, height) of a JPEG, or None if the file is not one.
+
+    Only the first stretch of the file is read. Every marker before the
+    start-of-frame carries its own length, so the header is walked segment
+    by segment rather than scanned byte by byte."""
+    try:
+        with open(path, "rb") as fh:
+            blob = fh.read(262144)
+    except OSError:
+        return None
+    if blob[:2] != b"\xff\xd8":
+        return None
+    i, n = 2, len(blob)
+    while i + 3 < n:
+        if blob[i] != 0xff:
+            i += 1
+            continue
+        marker = blob[i + 1]
+        if marker == 0xff:                      # fill byte between markers
+            i += 1
+            continue
+        if marker == 0x01 or 0xd0 <= marker <= 0xd9:
+            i += 2                              # these carry no length
+            continue
+        length = struct.unpack(">H", blob[i + 2:i + 4])[0]
+        if marker in _SOF and i + 9 <= n:
+            h, w = struct.unpack(">HH", blob[i + 5:i + 9])
+            return w, h
+        i += 2 + length
+    return None
+
+
+_RATIOS = {}
+
+
+def ratio_of(fname):
+    """How wide this photograph is for its height, or None when its file
+    cannot be read. Read once per process and kept — but a miss is not
+    kept: build.py asks before it has made the web copies, and a new
+    photograph must be measured once its copy exists."""
+    key = fname[:6]
+    if key not in _RATIOS:
+        size = jpeg_size(os.path.join(IMAGES, fname.replace("~mv2", "")))
+        if not size:
+            return None
+        _RATIOS[key] = size[0] / float(size[1])
+    return _RATIOS[key]
+
+
+def area_m2(edge, ar):
+    """The printed area, in square metres, of a photograph of this shape
+    whose long side is `edge` cm. Tall or wide makes no difference."""
+    ar = ar or REFERENCE_RATIO
+    return edge * edge / max(ar, 1.0 / ar) / 10000.0
+
 
 def format_by_id(fid):
     for f in FORMATS:
@@ -319,6 +411,9 @@ def catalogue():
                 "series": series,
                 "plate": i + 1,
                 "file": fname.replace("~mv2", ""),
+                # width over height, which is what it is priced on; a file
+                # that cannot be read is priced as the 3:2 the lab quoted
+                "ar": ratio_of(fname) or REFERENCE_RATIO,
             }
     return out
 
@@ -330,30 +425,50 @@ def finish_by_id(nid):
     return None
 
 
-def price(fid, sid, gid):
-    """What one print costs, in euros, or None if that is not something
-    you sell. Every price the site shows and every price Stripe charges
-    comes through here.
-
-    None has three causes, and they are all the same answer to the buyer:
-    an id nobody recognises, a print that framing does not take, and a size
-    that framing is not made in. The last one is why the supplement is a
-    table with gaps rather than one number — the shop stops offering the
-    mat-and-glass frame at 100 cm because the framer does."""
+def rate_m2(fid, sid, gid):
+    """Your selling price per square metre for this finish at this size:
+    its PRICE for a 3:2, spread over the 3:2 area. None where the shop does
+    not sell it."""
     fmt, sup, frm = format_by_id(fid), support_by_id(sid), framing_by_id(gid)
     if not fmt or not sup or not frm:
         return None
     if sup["id"] not in frm["supports"]:
         return None
-    total = fmt.get(sup["id"])
-    if total is None:
+    asked = PRICE.get((sid, gid), {}).get(fid)
+    if not asked:
         return None
-    if frm["id"] != "none":
-        extra = frm.get("supplement", {}).get(fmt["id"])
-        if extra is None:
-            return None
-        total += extra
-    return total
+    return asked / area_m2(fmt["edge"], REFERENCE_RATIO)
+
+
+def price(fid, sid, gid, ar=None):
+    """What one print of a photograph `ar` wide for its height costs, in
+    euros, or None if that is not something you sell. Every price the site
+    shows and every price Stripe charges comes through here. Left out, the
+    shape is the 3:2 the lab was quoted at.
+
+    None has three causes, and they are all the same answer to the buyer:
+    an id nobody recognises, a print that framing does not take, and a size
+    that framing is not made in — the last because its row in PRICE has a
+    gap there."""
+    rate = rate_m2(fid, sid, gid)
+    if rate is None:
+        return None
+    raw = rate * area_m2(format_by_id(fid)["edge"], ar)
+    # half up, not Python's round-half-even, so 97.50 is 100 and not 95
+    return int(math.floor(raw / ROUND_TO + 0.5) * ROUND_TO)
+
+
+def price_table(ar):
+    """Every price of one photograph, as the page carries it: one list per
+    entry of COMBOS, one price per format in FORMATS order, None where it
+    is not sold. Short, because the page holds one for every photograph."""
+    return [[price(f["id"], sid, gid, ar) for f in FORMATS]
+            for sid, gid in COMBOS]
+
+
+# the (support, framing) pairs, in a fixed order the page indexes by
+COMBOS = [[s["id"], g["id"]] for s in SUPPORTS for g in FRAMINGS
+          if s["id"] in g["supports"]]
 
 
 def carriage(sid, gid, band=None):
@@ -400,19 +515,20 @@ def priced():
     """True once at least one real price has been entered. The order button
     stays hidden until then, so a half-filled price list can never take a
     payment for nothing."""
-    return any(f.get("paper") or f.get("plexi") for f in FORMATS)
+    return any(price(f["id"], sid, gid) for f in FORMATS for sid, gid in COMBOS)
 
 
 def config():
-    """The shop as the browser needs it: options, prices, geometry and copy,
-    ready to be dropped into a page as JSON. Prices are in euros here — the
-    page only displays them, and the server prices the order again from this
-    same file before charging anything.
+    """The shop as the browser needs it: options, geometry and copy, ready
+    to be dropped into a page as JSON. The prices are not here: they depend
+    on the photograph, so each one carries its own price_table() in the
+    catalogue, indexed by `combos` and `formats` below. They are in euros —
+    the page only displays them, and the server prices the order again from
+    this same file before charging anything.
 
-    The geometry travels with the prices because the shop draws each finish
-    to scale. A mat 6% of the long edge is a fact about the framing, like
-    its supplement, and there is no second place for it to disagree with
-    itself."""
+    The geometry travels with the options because the shop draws each
+    finish to scale. A mat 6% of the long edge is a fact about the framing,
+    and there is no second place for it to disagree with itself."""
     return {
         "currency": CURRENCY,
         "symbol": SYMBOL,
@@ -420,16 +536,8 @@ def config():
         "email": ENQUIRY_EMAIL,
         "edition": EDITION,
         "leadTime": LEAD_TIME,
-        "formats": [
-            {"id": f["id"], "edge": f["edge"],
-             "prices": {
-                 s["id"]: {
-                     g["id"]: price(f["id"], s["id"], g["id"])
-                     for g in FRAMINGS
-                 } for s in SUPPORTS
-             }}
-            for f in FORMATS
-        ],
+        "formats": [{"id": f["id"], "edge": f["edge"]} for f in FORMATS],
+        "combos": COMBOS,
         "supports": [{"id": s["id"], "label": s["label"], "note": s["note"]}
                      for s in SUPPORTS],
         "framings": [

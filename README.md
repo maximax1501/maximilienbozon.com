@@ -250,7 +250,7 @@ instead; with reduced motion asked for, every change is immediate.
 The address carries the photograph (`prints.html?photo=…`), so the back
 button returns to the contact sheet (the photograph flies back into its
 place), and a link can open the shop straight on one photograph. A size
-the chosen finish is not made in (the framed print stops at 80 cm) is
+the chosen finish is not made in (museum glass stops at 80 cm) is
 shown struck through, and the nearest one is priced instead; go back to a
 finish that is made in it and the size asked for comes back.
 
@@ -274,7 +274,7 @@ project holds a number.
 
 ```python
 FORMATS = [
-    {"id": "40",  "edge": 40,  "paper": 60,  "plexi": 260},
+    {"id": "40",  "edge": 40},
     ...
 ]
 ```
@@ -286,26 +286,41 @@ follow means every print is the picture as you made it — and the shop
 shows each buyer the real dimensions of the plate in front of them, worked
 out from that photograph's own proportions.
 
-Two prices per size, one per material:
+**Prices are by the square metre**, because those shapes are not the same
+amount of print: at 60 cm a 3:2 is 60×40, a near-square plate 60×58, a
+panorama 60×21. `PRICE` holds what you sell a **3:2** for, in each finish —
+a (material, framing) pair — at each long edge:
 
-- `paper` — printed on fine art paper
-- `plexi` — face-mounted on plexiglass
+```python
+PRICE = {
+    ("paper", "none"):   {"40": 75, "60": 100, "80": 150, "100": 250},
+    ...
+}
+```
 
-Framing is priced separately, in `FRAMINGS`, because the two frames cost
-nothing like the same thing. Each carries a `supplement` per size:
+From each figure the shop works out a price per m² (the figure over the
+3:2 area at that size) and charges every photograph for its own area,
+rounded to the nearest 5 €. A 3:2 sells for exactly the figure in the
+table; a squarer plate costs more, a panorama less. Each photograph
+carries its own price table into the page, and the checkout server
+measures the same image file to charge the same number. Change a figure
+and rebuild; nothing else holds a price.
 
-- `caisse` — the caisse américaine (black), on either material
-- `cadre` — a hand-cut mat under standard glass in a wood moulding, on
-  paper only, and **not made beyond 80 cm**
-- `cadre-musee` — the same frame under museum glass, same limits. **Its
-  supplement is provisional** — the standard frame plus an estimate for
-  the glass — and is marked so in the file; put your framer's quote in
-  before the shop opens.
+`COST`, just under it, is what the labs charge for the same 3:2 piece. It
+is there so the margin can be read beside the price, and nothing is
+computed from it.
 
-A size missing from a `supplement` is a size that frame is not made in, and
-the shop will not sell it: the row appears struck through in the menu and
-the server refuses the order. That is how the 100 cm framed print is kept
-off the page — the framer stops there, so the shop stops there.
+The rows, and what each is made of at the lab, are written out above the
+table in `shop.py`. Labophotos sells **no museum glass and no mat** online,
+so the museum-glass frame is priced from **Art Photo Lab** instead (mat,
+Nielsen Alpha frame, True Color UV70 glass), which makes it up to a 60×90
+print. The standard frame is still Labophotos, whose clear option is
+glossy acrylic, without a mat.
+
+A size missing from a row is a size that finish is not made in, and the
+shop will not sell it: the row appears struck through in the menu and the
+server refuses the order. That is how museum glass is kept off 100 cm —
+Art Photo Lab does not make the matted frame that large.
 
 `FINISHES` is what the buyer actually chooses between, and what the wall
 draws. Each one is a (material, framing) pair under a name, plus the real
@@ -313,18 +328,13 @@ centimetres the drawing needs — how wide the mat is cut, how deep the
 shadow gap runs, how far the piece stands off the wall. `glass` says which
 glass the wall draws (`museum` or `standard`), and `hanger: True` shows
 the hanging drawing under the stage. Nothing is priced
-there; the price still comes from the two tables above, so the shop can
+there; the price still comes from `PRICE`, so the shop can
 never show a combination the till would refuse.
 
 `SUPPORTS` names the materials and describes each in one line. `SHIPPING`
 sets the bands Stripe offers at checkout. `OPEN = False` switches the whole
 thing off — the page is not built, the link leaves the masthead, and the
 plates go back to being plates.
-
-**The prices in the file now come from WhiteWall's list, times 2.5**, with
-the sourcing written out above each table. One number is interpolated
-rather than read — the mat-and-glass frame at 40 cm — and says so. Check
-them against your own framer before anyone but you can reach the site.
 
 ### Running it
 
@@ -440,7 +450,10 @@ circulation is too small to print well.
 
 ## The titles and notes
 
-Every plate carries a title and one sentence, and they live in `captions.py`:
+Every plate carries a title and one sentence, and they live in `captions.py`.
+The pages themselves no longer print them — a plate shows only its number,
+for a quieter page — but the viewer shows them when a photograph is opened
+full screen, and they are the image's alt text:
 
 ```python
 SHADOW = {
@@ -456,8 +469,8 @@ re-run `python3 build.py`.
 
 Two things worth knowing:
 
-- A photograph with no entry still builds. It just shows its number and series,
-  as before.
+- A photograph with no entry still builds. The viewer just shows its number
+  and series.
 - The caption is also the image's alt text, so it's what a screen reader and
   Google both read. That's another reason to make it accurate.
 

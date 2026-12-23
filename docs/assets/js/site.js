@@ -479,10 +479,21 @@
     return null;
   }
 
-  function priceOf(fid, sid, gid) {
-    var f = byId(shop.formats, fid);
-    if (!f || !f.prices[sid]) return null;
-    var p = f.prices[sid][gid];
+  /* A price belongs to a photograph, not to a size: shop.py prices each
+     one on its own area, so a square plate costs more than a panorama at
+     the same long edge. Each catalogue record carries its table as
+     prices[combo][format], in the order of shop.combos and shop.formats. */
+  function priceOf(fid, sid, gid, rec) {
+    if (!rec || !rec.prices) return null;
+    var i, ci = -1, fi = -1;
+    for (i = 0; i < (shop.combos || []).length; i++) {
+      if (shop.combos[i][0] === sid && shop.combos[i][1] === gid) { ci = i; break; }
+    }
+    for (i = 0; i < shop.formats.length; i++) {
+      if (shop.formats[i].id === fid) { fi = i; break; }
+    }
+    if (ci < 0 || fi < 0 || !rec.prices[ci]) return null;
+    var p = rec.prices[ci][fi];
     return (p === null || p === undefined) ? null : p;
   }
 
@@ -646,13 +657,13 @@
     }
     /* state.format is the size asked for; this is the size priced and
        drawn — the same wherever the finish is made in it, the nearest one
-       where it is not. 100 cm, a look at the framed print (made to 80),
+       where it is not. 100 cm, a look at the museum-glass frame (made to 80),
        back to the caisse: 100 cm again. */
     function edgeFor(n) {
       var want = (byId(shop.formats, state.format) || shop.formats[0]).edge;
-      var sid = supportFor(n), best = null, gap = Infinity;
+      var sid = supportFor(n), best = null, gap = Infinity, rec = photo();
       shop.formats.forEach(function (f) {
-        if (priceOf(f.id, sid, n.framing) === null) return;
+        if (priceOf(f.id, sid, n.framing, rec) === null) return;
         var d = Math.abs(f.edge - want);
         if (d < gap) { gap = d; best = f.edge; }
       });
@@ -667,13 +678,13 @@
     }
     function priceNow() {
       var c = combo();
-      return priceOf(formatNow().id, c.support, c.framing);
+      return priceOf(formatNow().id, c.support, c.framing, photo());
     }
     function from(n) {
-      var best = null;
+      var best = null, rec = photo();
       shop.formats.forEach(function (f) {
         n.supports.forEach(function (sid) {
-          var p = priceOf(f.id, sid, n.framing);
+          var p = priceOf(f.id, sid, n.framing, rec);
           if (p !== null && (best === null || p < best)) { best = p; }
         });
       });
@@ -699,7 +710,7 @@
       shop.finishes.forEach(function (n) {
         shop.formats.forEach(function (f) {
           var made = n.supports.some(function (sid) {
-            return priceOf(f.id, sid, n.framing) !== null;
+            return priceOf(f.id, sid, n.framing, rec) !== null;
           });
           if (!made) return;
           var g = shape(f.edge, n, rec);
@@ -910,7 +921,7 @@
       if (choosing) {
         slots.support.innerHTML = n.supports.map(function (sid) {
           var s = byId(shop.supports, sid);
-          var p = priceOf(fmt.id, sid, n.framing);
+          var p = priceOf(fmt.id, sid, n.framing, photo());
           return '<label class="choice">' +
             '<input type="radio" name="mb-support" value="' + sid + '">' +
             '<span class="choice__body">' +
@@ -924,7 +935,7 @@
       }
 
       slots.format.innerHTML = shop.formats.map(function (f) {
-        var p = priceOf(f.id, c.support, n.framing);
+        var p = priceOf(f.id, c.support, n.framing, photo());
         var off = p === null;
         return '<label class="size' + (off ? " is-off" : "") + '"' +
             (off ? ' title="Not made in this finish"' : "") + ">" +

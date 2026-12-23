@@ -10,7 +10,6 @@ build makes the web copies in docs/images itself, capped at MAX_EDGE.
 
 import html
 import os
-import struct
 import shutil
 import subprocess
 import json
@@ -81,59 +80,10 @@ def thumb(fname):
 # all — so the shape is read from the file instead, which is never wrong
 # about it.
 #
-# Read, not measured: the width and height are written in the JPEG's own
-# start-of-frame header a few hundred bytes in. sips can report the same
-# thing but takes over a second per file, which is two minutes for this
-# folder; this is four milliseconds for all of it.
+# The reader lives in shop.py, because the price of a print depends on the
+# same shape and the checkout server has to measure it the same way.
 
-_SOF = set(range(0xc0, 0xd0)) - {0xc4, 0xc8, 0xcc}
-
-
-def jpeg_size(path):
-    """(width, height) of a JPEG, or None if the file is not one.
-
-    Only the first stretch of the file is read. Every marker before the
-    start-of-frame carries its own length, so the header is walked segment
-    by segment rather than scanned byte by byte."""
-    try:
-        with open(path, "rb") as fh:
-            blob = fh.read(262144)
-    except OSError:
-        return None
-    if blob[:2] != b"\xff\xd8":
-        return None
-    i, n = 2, len(blob)
-    while i + 3 < n:
-        if blob[i] != 0xff:
-            i += 1
-            continue
-        marker = blob[i + 1]
-        if marker == 0xff:                      # fill byte between markers
-            i += 1
-            continue
-        if marker == 0x01 or 0xd0 <= marker <= 0xd9:
-            i += 2                              # these carry no length
-            continue
-        length = struct.unpack(">H", blob[i + 2:i + 4])[0]
-        if marker in _SOF and i + 9 <= n:
-            h, w = struct.unpack(">HH", blob[i + 5:i + 9])
-            return w, h
-        i += 2 + length
-    return None
-
-
-_RATIOS = {}
-
-
-def ratio_of(fname):
-    """How wide this photograph is for its height, from the web copy the
-    site actually serves. Read once per build and kept."""
-    key = fname[:6]
-    if key not in _RATIOS:
-        size = jpeg_size(os.path.join(OUT, "images",
-                                      fname.replace("~mv2", "")))
-        _RATIOS[key] = (size[0] / float(size[1])) if size else None
-    return _RATIOS[key]
+ratio_of = shop.ratio_of
 
 
 ROMAN = [
@@ -332,17 +282,15 @@ def plate(fname, index, series, ratios=None, caps=None, numeral=None, home=None)
     numeral = numeral or roman(index + 1)
     title, brief = (caps or {}).get(fname[:6], ("", ""))
 
-    # The caption doubles as the alt text — it is the best description of the
-    # picture there is. Plates without a caption fall back to the old wording.
+    # The page shows a plate by its number alone: no title, no note under
+    # it. The caption still lives on as the alt text — the best description
+    # of the picture there is — and in the viewer, which reads data-title
+    # and data-brief. Plates without a caption fall back to the old wording.
     if title:
         alt = "%s — %s" % (title, brief)
-        heading = '<h2 class="plate__title">%s</h2>' % esc(title)
-        note = '<p class="plate__brief">%s</p>' % esc(brief)
         expand_label = "Expand plate %s, %s" % (numeral, title)
     else:
         alt = "%s photograph, plate %s" % (series, numeral)
-        heading = ""
-        note = ""
         expand_label = "Expand plate %s" % numeral
 
     # Anchored on the id prefix rather than the number, so a link into a
@@ -369,8 +317,6 @@ def plate(fname, index, series, ratios=None, caps=None, numeral=None, home=None)
     <figcaption class="plate__caption">
       <span class="plate__rule" aria-hidden="true"></span>
       <p class="plate__index">Plate %(numeral)s</p>
-      %(heading)s
-      %(note)s
       %(mark)s
     </figcaption>
   </figure>""" % {
@@ -379,7 +325,7 @@ def plate(fname, index, series, ratios=None, caps=None, numeral=None, home=None)
         "src": src(fname), "srcset": srcset(fname), "full": src(fname, 2400),
         "alt": esc(alt), "label": esc(expand_label), "numeral": numeral,
         "series": series, "title": esc(title), "brief": esc(brief),
-        "heading": heading, "note": note, "mark": mark,
+        "mark": mark,
         "anchor": fname[:6],
     }
 
@@ -469,10 +415,12 @@ def gallery_page(slug, title, note, files, ratios=None, nxt=None, caps=None):
   <a href="%s">%s &rarr;</a>
 </div>""" % (label, nxt[0], nxt[1])
 
+    # The note no longer shows on the page — the head is the name of the
+    # series and nothing else — but it still describes the page to search
+    # engines and link previews, below.
     body = """<section class="pagehead shell">
   <p class="label">Series</p>
   <h1 class="pagehead__title">%s</h1>
-  <p class="pagehead__note">%s</p>
   <div class="pagehead__rule"><span class="label">%d plates</span><hr class="hairline"></div>
 </section>
 
@@ -482,7 +430,7 @@ def gallery_page(slug, title, note, files, ratios=None, nxt=None, caps=None):
 %s
 </section>
 
-%s""" % (title, note, len(files), plate_index(files, ratios, caps),
+%s""" % (title, len(files), plate_index(files, ratios, caps),
          plates, onward)
 
     write(slug, page(
@@ -580,7 +528,6 @@ def study_page(slug, title, kind, note, files):
     body = """<section class="pagehead shell">
   <p class="label">%s</p>
   <h1 class="pagehead__title">%s</h1>
-  <p class="pagehead__note">%s</p>
   <div class="pagehead__rule">
     <span class="label">%s</span><hr class="hairline">
   </div>
@@ -593,7 +540,7 @@ def study_page(slug, title, kind, note, files):
 <div class="onward shell">
   <span class="label">More work</span>
   <a href="projects.html">All projects &rarr;</a>
-</div>""" % (kind, title, note, count, "\n".join(plates))
+</div>""" % (kind, title, count, "\n".join(plates))
 
     write(slug, page("%s — Maximilien Bozon" % title, note, body,
                      "projects.html", files[0] if files else None))
@@ -621,8 +568,6 @@ def build_projects():
     body = """<section class="pagehead shell">
   <p class="label">Beyond the series</p>
   <h1 class="pagehead__title">Projects</h1>
-  <p class="pagehead__note">Editions, studies and bodies of work that follow a
-  subject rather than a quality of light.</p>
   <div class="pagehead__rule">
     <span class="label">%d projects</span><hr class="hairline">
   </div>
@@ -964,7 +909,10 @@ def shop_catalogue():
             "brief": rec["brief"],
             "series": rec["series"],
             "plate": roman(rec["plate"]),
-            "ar": round(ratio_of(rec["file"]) or 1.5, 4),
+            "ar": round(rec["ar"], 4),
+            # this photograph's own prices, from its own area — the page
+            # reads them as prices[combo][format], see shop.price_table()
+            "prices": shop.price_table(rec["ar"]),
         })
     return items
 
@@ -1049,10 +997,13 @@ def build_shop():
 
     body = """<section class="pagehead shell">
   <p class="label">Prints</p>
-  <h1 class="pagehead__title">On your<br><em>wall</em></h1>
-  <p class="pagehead__note">Choose a photograph. It comes up large on a wall,
-  and beside it the ways it can be made — choose one and watch the print
-  become that object. Printed to order in Paris.</p>
+  <h1 class="pagehead__title pagehead__title--line">On your <em>wall</em></h1>
+  <ol class="steps" aria-label="How it works">
+    <li><span class="steps__num">I</span>Pick a photograph</li>
+    <li><span class="steps__num">II</span>Dress it</li>
+    <li><span class="steps__num">III</span>Size it</li>
+    <li><span class="steps__num">IV</span>Hang it</li>
+  </ol>
 </section>
 
 <section class="shop shell" data-shop aria-label="Prints">

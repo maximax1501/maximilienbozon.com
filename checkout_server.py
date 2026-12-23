@@ -201,8 +201,10 @@ class Handler(SimpleHTTPRequestHandler):
         sid = str(body.get("support", ""))
         gid = str(body.get("framing", ""))
 
-        # The only number that matters, and it comes from shop.py.
-        euros = shop.price(fid, sid, gid)
+        # The only number that matters, and it comes from shop.py — priced
+        # on this photograph's own area, read from the same image the page
+        # was built from, so the till charges what the panel showed.
+        euros = shop.price(fid, sid, gid, plate["ar"])
         line = shop.describe(fid, sid, gid)
         if euros is None or line is None:
             return self._json(400, {"error": "That combination is not offered."})
