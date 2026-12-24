@@ -239,6 +239,38 @@ export function createStage(host, opts) {
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
   });
 
+  /* What the acrylic gives back of the room. A sheet of plexi is a mirror
+     before it is anything else: the windows of the room lie across it in
+     long panes of light, and as you move they slide over the face, a
+     degree across it for each degree you turn, because each point is
+     worked out from its true reflection. The studio the other materials
+     see is mostly dark, so on its own the sheet went black at most
+     angles; here the windows are spaced to the size of the piece
+     (uPeriod, in degrees), so one is on the sheet at every angle the
+     piece can be turned to, whatever its size, and never more than two —
+     the second, when it slides in as the first goes, the paler. */
+  var sheenMat = new THREE.ShaderMaterial({
+    uniforms: { uAmp: { value: 0 }, uPeriod: { value: 20 }, uPhase: { value: 0.75 } },
+    vertexShader: "varying vec3 vW; varying vec2 vUv; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vUv = uv;" +
+      " gl_Position = projectionMatrix * viewMatrix * w; }",
+    fragmentShader: "uniform float uAmp; uniform float uPeriod; uniform float uPhase; varying vec3 vW; varying vec2 vUv;" +
+      "void main(){ vec3 r = reflect(normalize(vW - cameraPosition), vec3(0.0, 0.0, 1.0));" +
+      " float a = degrees(atan(r.x, r.z)), e = degrees(asin(clamp(r.y, -1.0, 1.0)));" +
+      " float t = (a * 0.82 - e * 0.57) / uPeriod + uPhase;" +
+      " float k = floor(t), q = abs(fract(t) - 0.5);" +
+      // a pane with soft edges, a shade brighter at its heart, and only
+      // the faintest light round it
+      " float pane = 1.0 - smoothstep(0.035, 0.065, q);" +
+      " float b = pane * (1.0 - 0.25 * q / 0.065) + exp(-q * q / 0.004) * 0.15;" +
+      // one window in two is the paler
+      " float s = mod(k, 2.0) < 0.5 ? 1.0 : 0.62;" +
+      // and each fades along its length toward the foot of the sheet,
+      // as a window does toward the floor, however the piece is turned
+      " float lift = 0.55 + 0.45 * smoothstep(0.0, 1.0, (vUv.x * 0.57 + vUv.y * 0.82) / 1.39);" +
+      " gl_FragColor = vec4(vec3(0.96, 0.98, 1.0) * b * s * lift * uAmp, 1.0); }",
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+  });
+
   /* meshes */
   var plane = new THREE.PlaneGeometry(1, 1), box = new THREE.BoxGeometry(1, 1, 1);
   function mesh(geo, mat, parent, shadow) {
@@ -268,6 +300,8 @@ export function createStage(host, opts) {
   var panelEdge = ring([0, 1, 2, 3], 1, [black]);
   piece.add(panelEdge.mesh);
   var slab = mesh(box, acrylicMat, piece, false);
+  var sheen = mesh(plane, sheenMat, piece, false);
+  sheen.receiveShadow = false; sheen.renderOrder = 2;
   var backing = mesh(box, alu, piece);
   var shine = mesh(plane, shineMat, piece, false);
   shine.renderOrder = 3;
@@ -475,6 +509,15 @@ export function createStage(host, opts) {
     slab.scale.set(w, h, 0.5);
     slab.position.set(0, 0, z + 0.252 + (1 - S.slab) * 11);
     acrylicMat.opacity = S.slab;
+    // the room in it, on its face. The windows are spaced closer than the
+    // piece is wide along their slant, as it is seen from here — turned,
+    // it is narrower — so at every angle one pane lies well on the sheet
+    sheen.visible = slab.visible;
+    sheen.scale.set(w, h, 1);
+    sheen.position.set(0, 0, slab.position.z + 0.26);
+    sheenMat.uniforms.uAmp.value = S.slab * S.slab * lerp(0.12, 0.08, S.tone);
+    var seenW = w * Math.cos((S.cy + look.yaw) * DEG), seenH = h * Math.cos((S.cp + look.pitch) * DEG);
+    sheenMat.uniforms.uPeriod.value = Math.max(3, 0.75 * (0.82 * seenW + 0.57 * seenH) / view.dist / DEG);
     backing.visible = S.backing > 0.002;
     backing.scale.set(w, h, 0.3 * S.backing + 0.001);
     backing.position.set(0, 0, z - 0.15 * S.backing - 0.002);
