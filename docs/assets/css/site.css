@@ -1359,20 +1359,20 @@ html.lightbox-open { overflow: hidden; }
   box-shadow: 0 0 0 1px rgba(7, 8, 10, 0.1);
 }
 
-/* -- framed: dark wood, hand-cut mat, glass -- */
+/* -- framed: black wood, hand-cut mat, glass -- */
 
-/* Dark stained wood, but not a hole in the wall: the faces of a 20 mm
-   moulding catch enough light to be seen against a dark wall, and a frame
-   you cannot see is not a frame anybody can judge. */
+/* Black satin wood, the caisse's finish, but not a hole in the wall: the
+   faces of a 20 mm moulding catch enough light to be seen against a dark
+   wall, and a frame you cannot see is not a frame anybody can judge. */
 .piece--frame .piece__outer {
   background:
-    linear-gradient(118deg, #4e4337 0%, #27201a 44%, #3b3227 74%, #1e1812 100%);
+    linear-gradient(118deg, #2c2d31 0%, #0e0e10 44%, #1d1e21 74%, #09090b 100%);
 }
 /* the two lips of the moulding: one catching the light, one in shadow */
 .piece--frame .piece__outer::after {
   content: ""; position: absolute; inset: 0; pointer-events: none;
   box-shadow:
-    inset 0 1px 0 rgba(240, 223, 184, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
     inset 0 -1px 0 rgba(0, 0, 0, 0.6),
     inset 0 0 0 1px rgba(0, 0, 0, 0.45);
 }

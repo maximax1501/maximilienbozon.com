@@ -34,35 +34,6 @@ var EASE = {
   seat: function (t) { var c = 0.7, u = t - 1; return 1 + (c + 1) * u * u * u + c * u * u; }
 };
 
-/* ---- textures drawn here rather than downloaded ---- */
-
-function grain(base, seed) {
-  var c = document.createElement("canvas");
-  c.width = 1024; c.height = 128;
-  var g = c.getContext("2d");
-  g.fillStyle = base; g.fillRect(0, 0, c.width, c.height);
-  var r = seed;
-  function rnd() { r = (r * 16807) % 2147483647; return r / 2147483647; }
-  for (var i = 0; i < 240; i++) {
-    var y = rnd() * c.height, a = 0.03 + rnd() * 0.11;
-    var k = 1 + Math.floor(rnd() * 3), ph = rnd() * 6.283, amp = 0.6 + rnd() * 2.4;
-    g.strokeStyle = rnd() < 0.62 ? "rgba(0,0,0," + a + ")"
-                                 : "rgba(255,226,190," + (a * 0.55) + ")";
-    g.lineWidth = 0.4 + rnd() * 1.5;
-    g.beginPath();
-    for (var x = 0; x <= c.width; x += 16) {
-      var yy = y + Math.sin(x / c.width * 6.2832 * k + ph) * amp;
-      if (x === 0) g.moveTo(x, yy); else g.lineTo(x, yy);
-    }
-    g.stroke();
-  }
-  var t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 8;
-  return t;
-}
-
 /* What the glass, the acrylic and the varnish reflect: a dark room with a
    large soft window behind the viewer and a strip of light overhead. */
 function studio(renderer) {
@@ -201,7 +172,9 @@ export function createStage(host, opts) {
   var paperMat = new THREE.MeshStandardMaterial({ color: 0xf5f3ee, roughness: 0.94, envMapIntensity: 0.25 });
   var matFace = new THREE.MeshStandardMaterial({ color: 0xf2efe8, roughness: 0.97, envMapIntensity: 0.25, side: THREE.DoubleSide });
   var matCore = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, envMapIntensity: 0.3, side: THREE.DoubleSide });
-  var frameWood = new THREE.MeshPhysicalMaterial({ map: grain("#33281e", 7), roughness: 0.5, clearcoat: 0.45, clearcoatRoughness: 0.3, envMapIntensity: 0.8, side: THREE.DoubleSide });
+  // the frame is black wood too, satin like the caisse, so its four faces
+  // catch the light and the moulding reads against a dark wall
+  var frameBlack = new THREE.MeshPhysicalMaterial({ color: 0x131315, roughness: 0.42, clearcoat: 0.55, clearcoatRoughness: 0.22, envMapIntensity: 1.1, side: THREE.DoubleSide });
   // the caisse is black lacquered wood: satin, so its edges and its top
   // catch the light and the box can be read as a box
   var boxBlack = new THREE.MeshPhysicalMaterial({ color: 0x111113, roughness: 0.4, clearcoat: 0.6, clearcoatRoughness: 0.2, envMapIntensity: 1.1, side: THREE.DoubleSide });
@@ -236,7 +209,7 @@ export function createStage(host, opts) {
   });
 
   /* The halo: light washing the wall from behind the piece, so that a
-     black caisse, a dark moulding or the black edge of a print reads as an
+     black caisse, a black moulding or the black edge of a print reads as an
      edge against a dark wall rather than melting into it. It follows the
      outside of whatever hangs there, at a soft falloff, and is drawn in
      screen values (no tone curve), dithered so the gradient never bands. */
@@ -285,7 +258,7 @@ export function createStage(host, opts) {
   var matRing = ring([0, 1, 2, 3], 2, [matFace, matCore]);
   piece.add(matRing.mesh);
   var bars = [0, 1, 2, 3].map(function (s) {
-    var r = ring([s], 5, [frameWood]); piece.add(r.mesh); return r;
+    var r = ring([s], 5, [frameBlack]); piece.add(r.mesh); return r;
   });
   var glass = mesh(plane, glassMat, piece, false);
   var glare = mesh(plane, glareMat, piece, false);
