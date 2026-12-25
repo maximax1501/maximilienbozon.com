@@ -150,6 +150,134 @@ STUDY_AR = {
 }
 
 
+# ---------------------------------------------------------- golf courses
+#
+# Golf pour la biodiversité: the wildlife of the French courses carrying
+# that label, photographed for the ffgolf over the summer of 2026 and shown
+# at the Jardin des Plantes. These plates belong to the project and to no
+# series, so the project numbers them itself. They run in the order of the
+# presentation made for the exhibition, course by course, and each one is
+# captioned with the course it was taken on and nothing else.
+#
+# Each file was renamed to a hash of its content on the way into ./images,
+# like every other plate. The note beside it is what the picture is, so a
+# plate can be found again in "Photo projet FFG/Photos finales".
+
+# Each course and its plates, in the order they are shown. The course is
+# printed under every plate it holds, where a series page names the series.
+GOLF_COURSES = [
+    ("Golf Barrière de Deauville", [
+        "d6bf71705526e50c001cdfe0a777ab64.jpg",  # bourdon terrestre
+        "e02e10a418092bf84722c0ddc434c3b6.jpg",  # abeille domestique
+        "f0cd8bd27ac5a8139e38809805b416a9.jpg",  # myrtil
+        "7278ce6315d09817087dd8d8b168dd18.jpg",  # guêpe en confrontation
+        "36a1244a40dc909ce73f76d832d724b4.jpg",  # envol
+        "3da166618d0dbe71dcd526e998c419e3.jpg",  # prédation
+        "8a10ca0179d3dd7e0b534b8017eb8566.jpg",  # grande sauterelle verte
+    ]),
+    ("Golf de Saint-Julien", [
+        "56bc7513afa3ce7227b8236a7bc133c1.jpg",  # piéride du chou
+    ]),
+    ("Golf des Yvelines", [
+        "d51b2f17aa2d6dd1186a39566c688aeb.jpg",  # cohabitation
+        "4725465a6d7f7e25d9691bbccbf8ee06.jpg",  # rendez-vous au départ du 11
+        "65809302e4ff5b5fa3db0344075642e3.jpg",  # traversée
+        "c0852d62ea3a72468d2d120ffe9aa51c.jpg",  # dans l'axe du drapeau
+        "447db9bf9533d31fd4ec350ee9827afb.jpg",  # lumière du matin
+        "344f71b7042b4986ade9f3efe412cdbd.jpg",  # lisière
+        "2503d04796cdccf6ca7e5ae5fa86bf00.jpg",  # contre-fairway
+        "213b065e4dd1b53ae80f1157307a19a6.jpg",  # camouflage
+        "030125d784c89e6769264762b5b7b4da.jpg",  # cherchez le chevreuil
+        "1b7e4c2818008a7af0d03a92b49a95cb.jpg",  # face à face
+        "a523e55d8e98ad5779a5e7c7b2ae16bc.jpg",  # chevreau
+        "74374992ae86770c97ade89a182a31d0.jpg",  # faisan de Colchide
+        "3154f6da7026e97d13d80674603eed8f.jpg",  # cétoine dorée
+        "0750db92a3f0d922d3b8d035d994c45d.jpg",  # abeille domestique
+        "408f88f492a3489c3c7192de27823246.jpg",  # sympétrum
+        "a091a7b1f727c4cfcc2363ab9a731520.jpg",  # orthétrum réticulé
+    ]),
+    ("Golf de Gap-Bayard", [
+        "7646ff9a1f3fdda6acea50ef842b6cb6.jpg",  # aube alpine
+        "dbcd38bc703175c25223db3f124a349d.jpg",  # fuligule morillon et sa nichée
+        "f3527a6316863a0f4c37fc53a2388ade.jpg",  # émergence
+        "c2520f0e7afaf481344225b5e16fa339.jpg",  # tipule
+        "8d4846d8b2f73a05e6089204ed9b157a.jpg",  # demi-deuil
+        "819857234cad8d1633da189bbb72b9dd.jpg",  # en famille
+        "887feb1cb6f17c5f2f1fe55c3084626b.jpg",  # demoiselle bleue
+    ]),
+    ("Golf de Saint-Endréol", [
+        "6624878d793dd960ba727c8462628a12.jpg",  # huppe fasciée
+        "70a773e0e4a3f3501324ed82ae44f131.jpg",  # l'invisible cigale
+        "2f4b66cef5fb88b14149a747f952adb6.jpg",  # flambé
+        "1e5307cb6e265b96fcd6477e5256d73d.jpg",  # criquet spectateur
+        "8b33f945c8a72716925790d591f53a19.jpg",  # salicaire et libellule
+        "be7407201c84562694cee841b551f597.jpg",  # tandem
+        "3245aa782c5e4f1a7459fe99d91086b4.jpg",  # reproduction
+        "5c3ac8cc2f0c149667d507447906751c.jpg",  # citron lavande
+        "1ce7c43cd38595512dbb20de3c2fc3be.jpg",  # mylabres
+        "10bf6d78eba1f8d882aed9813b6627b4.jpg",  # au-dessus du parcours
+        "d6eb872c34e5ae9aedc7ac958a73dbd1.jpg",  # vitrail
+    ]),
+    ("Golf de Sainte-Maxime", [
+        "8e12af1c0153965f0fb5cad0e35331e2.jpg",  # graphosome d'Italie
+    ]),
+]
+
+GOLF = [f for _course, files in GOLF_COURSES for f in files]
+GOLF_COURSE = {f[:6]: course for course, files in GOLF_COURSES for f in files}
+
+GOLF_AR = {
+    "d6bf71": (5167, 3445),
+    "e02e10": (5036, 3358),
+    "f0cd8b": (6665, 4443),
+    "7278ce": (4743, 3162),
+    "36a124": (5337, 3558),
+    "3da166": (6960, 4640),
+    "8a10ca": (6960, 4640),
+    "56bc75": (6960, 4640),
+    "d51b2f": (6960, 4640),
+    "472546": (6960, 4640),
+    "658093": (6820, 4547),
+    "c0852d": (4640, 6960),
+    "447db9": (5489, 3659),
+    "344f71": (6960, 4640),
+    "2503d0": (5959, 3973),
+    "213b06": (5782, 3873),
+    "030125": (6960, 4640),
+    "1b7e4c": (5111, 3407),
+    "a523e5": (6960, 4640),
+    "743749": (6960, 4640),
+    "3154f6": (6597, 4398),
+    "0750db": (6960, 4640),
+    "408f88": (5585, 3723),
+    "a091a7": (6960, 4640),
+    "7646ff": (6960, 4640),
+    "dbcd38": (6384, 3934),
+    "f3527a": (6960, 4640),
+    "c2520f": (6384, 4225),
+    "8d4846": (6960, 4640),
+    "819857": (6960, 4640),
+    "887feb": (6655, 4437),
+    "662487": (4558, 3039),
+    "70a773": (4848, 3232),
+    "2f4b66": (6418, 4279),
+    "1e5307": (6507, 4338),
+    "8b33f9": (6960, 4640),
+    "be7407": (6441, 4294),
+    "3245aa": (5358, 3572),
+    "5c3ac8": (6960, 4640),
+    "1ce7c4": (6232, 4155),
+    "10bf6d": (6960, 4640),
+    "d6eb87": (6960, 4640),
+    "8e12af": (5950, 3967),
+}
+
+# The plate that stands for the project on the index and in link previews:
+# a golfer crossing the fairway while a roe deer's antlers show in the grass,
+# which is the whole project in one frame.
+GOLF_COVER = "d51b2f17aa2d6dd1186a39566c688aeb.jpg"
+
+
 # ---------------------------------------------------------------- species
 #
 # Which animal group each plate belongs to, keyed by the same six-character

@@ -1470,7 +1470,11 @@
       }
       boxImg.src = fig.dataset.full;
       boxImg.alt = fig.querySelector("img") ? fig.querySelector("img").alt : "";
-      boxIndex.textContent = "Plate " + fig.dataset.plate + " · " + fig.dataset.series;
+      /* A project shown without numbers leaves data-plate empty, and the
+         viewer then names only where the photograph was taken. */
+      boxIndex.textContent = fig.dataset.plate
+        ? "Plate " + fig.dataset.plate + " · " + fig.dataset.series
+        : fig.dataset.series;
       boxTitle.textContent = fig.dataset.title || "";
       boxBrief.textContent = fig.dataset.brief || "";
       boxCount.textContent = (i + 1) + " / " + openable.length;

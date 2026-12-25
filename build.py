@@ -254,7 +254,8 @@ def esc(text):
     return html.escape(text, quote=True)
 
 
-def plate(fname, index, series, ratios=None, caps=None, numeral=None, home=None):
+def plate(fname, index, series, ratios=None, caps=None, numeral=None, home=None,
+          numbered=True):
     """One plate.
 
     `index` sets the layout rhythm and, normally, the plate number. A study
@@ -262,6 +263,10 @@ def plate(fname, index, series, ratios=None, caps=None, numeral=None, home=None)
     another page still shows the number and series it was published under
     and links back to it. A plate has exactly one identity wherever it
     appears.
+
+    `numbered=False` shows the plate with no number at all — not under it,
+    not in the viewer — for a project whose photographs are not plates in
+    a portfolio. The rhythm still follows `index`.
     """
     ar_frame = ""
     ar_fig = ""
@@ -289,6 +294,9 @@ def plate(fname, index, series, ratios=None, caps=None, numeral=None, home=None)
     if title:
         alt = "%s — %s" % (title, brief)
         expand_label = "Expand plate %s, %s" % (numeral, title)
+    elif not numbered:
+        alt = "Photograph taken on the %s" % series
+        expand_label = "Expand photograph, %s" % series
     else:
         alt = "%s photograph, plate %s" % (series, numeral)
         expand_label = "Expand plate %s" % numeral
@@ -305,7 +313,7 @@ def plate(fname, index, series, ratios=None, caps=None, numeral=None, home=None)
     sell = ' data-sell="1"' if fname[:6] in SELLABLE else ""
 
     return """  <figure class="plate plate--%(cls)s reveal" id="plate-%(anchor)s"%(ar_fig)s
-    data-title="%(title)s" data-brief="%(brief)s" data-plate="%(numeral)s"
+    data-title="%(title)s" data-brief="%(brief)s" data-plate="%(plate_no)s"
     data-series="%(series)s" data-full="%(full)s" data-id="%(anchor)s"%(ar_data)s%(sell)s>
     <div class="plate__frame"%(ar_frame)s>
       <img src="%(src)s"%(srcset)s alt="%(alt)s" loading="lazy" decoding="async">
@@ -316,8 +324,7 @@ def plate(fname, index, series, ratios=None, caps=None, numeral=None, home=None)
     </div>
     <figcaption class="plate__caption">
       <span class="plate__rule" aria-hidden="true"></span>
-      <p class="plate__index">Plate %(numeral)s</p>
-      %(mark)s
+      %(index)s%(mark)s
     </figcaption>
   </figure>""" % {
         "cls": cls, "ar_fig": ar_fig, "ar_frame": ar_frame, "ar_data": ar_data,
@@ -325,8 +332,11 @@ def plate(fname, index, series, ratios=None, caps=None, numeral=None, home=None)
         "src": src(fname), "srcset": srcset(fname), "full": src(fname, 2400),
         "alt": esc(alt), "label": esc(expand_label), "numeral": numeral,
         "series": series, "title": esc(title), "brief": esc(brief),
+        "plate_no": numeral if numbered else "",
         "mark": mark,
         "anchor": fname[:6],
+        "index": ('<p class="plate__index">Plate %s</p>\n      ' % numeral
+                  if numbered else ""),
     }
 
 
@@ -362,8 +372,15 @@ def grouped(files):
     return shown
 
 
-def index_thumb(fname, number, ratios, caps):
+def index_thumb(fname, number, ratios, caps, numbered=True):
     dims = (ratios or {}).get(fname[:6], (3, 2))
+    if not numbered:
+        # No numeral on the thumbnail and no tooltip; a screen reader is
+        # still told where the link goes.
+        return ('<a class="pindex__item" href="#plate-%s" style="--ar: %.4f">'
+                '<img src="%s" alt="" loading="lazy" decoding="async">'
+                '<span class="visually-hidden">Photograph %d</span></a>'
+                % (fname[:6], dims[0] / float(dims[1]), thumb(fname), number))
     title = (caps or {}).get(fname[:6], ("", ""))[0]
     numeral = roman(number)
     label = "Plate %s%s" % (numeral, " — " + title if title else "")
@@ -376,7 +393,7 @@ def index_thumb(fname, number, ratios, caps):
                thumb(fname), numeral, esc(label)))
 
 
-def plate_index(files, ratios, caps):
+def plate_index(files, ratios, caps, numbered=True):
     """The contact sheet above the plates.
 
     It is navigation and nothing else: every plate keeps its number and its
@@ -387,7 +404,7 @@ def plate_index(files, ratios, caps):
     groups = grouped(files)
 
     if groups is None:
-        strip = "".join(index_thumb(f, i + 1, ratios, caps)
+        strip = "".join(index_thumb(f, i + 1, ratios, caps, numbered)
                         for i, f in enumerate(files))
         blocks = '<div class="pindex__strip">%s</div>' % strip
     else:
@@ -396,7 +413,8 @@ def plate_index(files, ratios, caps):
             '<p class="pindex__label label">%s <span>%d</span></p>'
             '<div class="pindex__strip">%s</div></div>'
             % (esc(label), len(items),
-               "".join(index_thumb(f, n, ratios, caps) for f, n in items))
+               "".join(index_thumb(f, n, ratios, caps, numbered)
+                       for f, n in items))
             for label, items in groups)
 
     return """<nav class="pindex shell reveal" aria-label="Plate index">
@@ -486,6 +504,10 @@ PROJECTS = [
      "Odonata: two pairs of wings held open in the dark, and the oldest flying "
      "design still in the air.",
      photos.ODONATA[0], photos.ODONATA, None),
+    ("golf-biodiversity.html", "Golf pour la biodiversité", "Commission",
+     "Roe deer, a hoopoe and dragonflies a few metres from the tee: one "
+     "summer photographing the wildlife of French golf courses.",
+     photos.GOLF_COVER, None, "build_golf"),
 ]
 
 
@@ -544,6 +566,61 @@ def study_page(slug, title, kind, note, files):
 
     write(slug, page("%s — Maximilien Bozon" % title, note, body,
                      "projects.html", files[0] if files else None))
+
+
+def build_golf():
+    """golf-biodiversity.html — the ffgolf commission.
+
+    A study with a few lines on top: what the project was and where it was
+    shown. Every plate is the project's own, so it is numbered here, and
+    none carries a title — on the page or in the viewer — because the
+    photographs are meant to be shown untitled, and none carries a number
+    either. What each one does carry, where a series plate names its
+    series, is the course it was taken on.
+    The index above them is the same contact sheet the series pages open on.
+    """
+    slug, title, kind, note = next(p[:4] for p in PROJECTS
+                                   if p[6] == "build_golf")
+    files, ratios = photos.GOLF, photos.GOLF_AR
+    plates = "\n".join(plate(f, i, photos.GOLF_COURSE[f[:6]], ratios,
+                             numbered=False)
+                       for i, f in enumerate(files))
+
+    body = """<section class="pagehead shell">
+  <p class="label">%(kind)s</p>
+  <h1 class="pagehead__title">Golf pour la<br>biodiversit&eacute;</h1>
+  <div class="pagehead__rule">
+    <span class="label">%(count)d plates</span><hr class="hairline">
+  </div>
+</section>
+
+<section class="band shell">
+  <div class="statement reveal">
+    <p class="label">The project</p>
+    <div class="statement__body">
+      <p class="statement__lede">Are golf courses sterile ground, or rich in wildlife?</p>
+      <p>What you see of a course is its greens and its fairways. But a course is also rough left to grow, ponds, hedges and copses &mdash; and on the courses carrying the <em>Golf pour la biodiversit&eacute;</em> label, the greenkeepers work to keep them alive.</p>
+      <p>I spent the summer of 2026 on six of them &mdash; Deauville Barri&egrave;re, Saint-Julien, Les Yvelines, Gap-Bayard, Saint-Endr&eacute;ol and Sainte-Maxime &mdash; often lying for hours in the long grass, waiting for the right light. Roe deer, pheasants, a hoopoe, dragonflies: a few metres from a tee, at the edge of a fairway, sometimes on the green itself. The animals are everywhere; almost no one sees them.</p>
+      <p>Thirty of these photographs were exhibited at the Jardin des Plantes on 10&nbsp;December 2026, for the tenth anniversary of the partnership between the ffgolf and the Mus&eacute;um national d&rsquo;Histoire naturelle. Next comes the Golf National, then a tour of courses across France.</p>
+    </div>
+  </div>
+</section>
+
+%(index)s
+
+<section class="plates shell">
+%(plates)s
+</section>
+
+<div class="onward shell">
+  <span class="label">More work</span>
+  <a href="projects.html">All projects &rarr;</a>
+</div>""" % {"kind": kind, "count": len(files),
+             "index": plate_index(files, ratios, None, numbered=False),
+             "plates": plates}
+
+    write(slug, page("%s — Maximilien Bozon" % title, note, body,
+                     "projects.html", photos.GOLF_COVER))
 
 
 def project_cards():
