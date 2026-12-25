@@ -879,6 +879,23 @@ html.overture-armed { overflow: hidden; }
 }
 .colophon a { text-decoration: none; }
 .colophon a:hover { color: var(--vellum); }
+.colophon__legal { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 0.8rem 2rem; }
+
+/* ---------- legal pages ---------- */
+.pagehead__title--legal { font-size: clamp(2rem, 5.5vw, 4.2rem); line-height: 1; }
+.legal { padding-bottom: clamp(4rem, 10vh, 8rem); }
+.legal > * { max-width: 46rem; }
+.legal h2 {
+  font-family: "Bodoni Moda", serif; font-weight: 400; font-size: var(--t-md);
+  margin: 2.6rem 0 0.8rem;
+}
+.legal p { color: #c3bfb6; margin: 0 0 1rem; }
+.legal mark { background: var(--lamp); color: var(--void); padding: 0 0.3em; }
+.legal__box { border: 1px solid var(--ash-dim); padding: 1.4rem 1.6rem; margin: 1rem 0 1.6rem; }
+.legal__box > :last-child { margin-bottom: 0; }
+.legal__form { margin: 2rem 0; }
+.legal .legal__date { color: var(--ash); margin-top: 3rem; font-size: 0.95rem; }
+.panel__terms { color: var(--ash); font-size: 0.95rem; margin: 0.9rem 0 0; }
 
 /* ---------- lightbox ----------
    The photograph given the whole screen, with its plate number, title and

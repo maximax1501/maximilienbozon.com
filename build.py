@@ -15,6 +15,7 @@ import subprocess
 import json
 
 import captions
+import legal
 import photos
 import shop
 
@@ -134,7 +135,8 @@ def colophon():
   <span>&copy; Maximilien Bozon</span>
   <span>Wildlife photography &middot; Paris &amp; London</span>
   <a href="mailto:%s">%s</a>
-</footer>""" % (EMAIL, EMAIL)
+  %s
+</footer>""" % (EMAIL, EMAIL, legal.footer_links())
 
 
 # The overture: the black panel that types the name in and then lifts, once
@@ -1064,6 +1066,15 @@ def build_order_complete():
                "Your print order has been received.", body, "order-complete.html"))
 
 
+def build_legal():
+    """Terms of sale, legal notice and withdrawal, from legal.py."""
+    for slug, title, body, desc in legal.PAGES:
+        write(slug, page("%s — Maximilien Bozon" % title, desc, body(), slug))
+    if legal.missing():
+        print("  legal: DO NOT PUBLISH, still to fill in legal.py: %s"
+              % ", ".join(legal.missing()))
+
+
 def build_404():
     body = """<section class="pagehead shell" style="min-height:60svh">
   <p class="label">404</p>
@@ -1080,7 +1091,8 @@ def build_extras():
               "projects.html"]
              + [p[0] for p in PROJECTS]
              + (["prints.html"] if SELLING else [])
-             + ["about.html", "contact.html"])
+             + ["about.html", "contact.html"]
+             + [p[0] for p in legal.PAGES])
     urls = "\n".join(
         "  <url><loc>%s/%s</loc></url>" % (SITE_URL, p) for p in pages)
     write("sitemap.xml",
@@ -1228,6 +1240,7 @@ def main():
     if SELLING:
         build_shop()
     build_order_complete()
+    build_legal()
     build_404()
     build_extras()
     print("Built %d pages into %s (image source: %s)"

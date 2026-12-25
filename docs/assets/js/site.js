@@ -617,6 +617,9 @@
           "</div>" +
           '<p class="panel__fine" data-fine></p>' +
           '<button class="panel__buy" type="submit" data-buy>Continue to payment</button>' +
+          '<p class="panel__terms" lang="fr">En commandant, vous acceptez les ' +
+            '<a href="conditions-de-vente.html">conditions de vente</a>. Vous avez ' +
+            '14 jours après réception pour <a href="retractation.html">changer d\u2019avis</a>.</p>' +
           '<p class="panel__error" role="alert" data-error hidden></p>' +
           '<p class="panel__ask">Another size, another finish, or a photograph ' +
             'that is not here? <a href="mailto:' + shop.email + '">Write to me</a>.</p>' +
@@ -1553,6 +1556,43 @@
       window.location.href = "mailto:" + form.dataset.mailto
         + "?subject=" + encodeURIComponent("Website enquiry from " + name)
         + "&body=" + encodeURIComponent(body);
+    });
+  }
+
+  /* --- withdrawal: declare, check, confirm ----------------------------
+     Two steps, as the law asks. With no mail service behind the site, the
+     confirmation opens the buyer's own mail app with the declaration
+     written; the page says plainly that it counts once it is sent. */
+  var wForm = document.querySelector("form[data-withdraw]");
+  if (wForm) {
+    var wFill = wForm.querySelector("[data-withdraw-fill]");
+    var wCheck = wForm.querySelector("[data-withdraw-check]");
+    var wAfter = wForm.querySelector("[data-withdraw-after]");
+    var wText = wForm.querySelector("[data-withdraw-text]");
+    var declaration = function () {
+      return "Je soussigné(e) " + wForm.elements.name.value.trim() +
+        " vous notifie ma rétractation du contrat portant sur la commande suivante : " +
+        wForm.elements.order.value.trim() +
+        ". Accusé de réception à envoyer à : " + wForm.elements.email.value.trim() + ".";
+    };
+    wForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      if (wFill.hidden) return;
+      wText.textContent = declaration();
+      wFill.hidden = true;
+      wCheck.hidden = false;
+      wForm.querySelector("[data-withdraw-confirm]").focus();
+    });
+    wForm.querySelector("[data-withdraw-back]").addEventListener("click", function () {
+      wCheck.hidden = true;
+      wAfter.hidden = true;
+      wFill.hidden = false;
+    });
+    wForm.querySelector("[data-withdraw-confirm]").addEventListener("click", function () {
+      wAfter.hidden = false;
+      window.location.href = "mailto:" + wForm.dataset.withdraw +
+        "?subject=" + encodeURIComponent("Rétractation") +
+        "&body=" + encodeURIComponent(declaration());
     });
   }
 
