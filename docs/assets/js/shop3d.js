@@ -17,6 +17,83 @@
 
 import * as THREE from "./vendor/three.module.min.js";
 
+/* ---- colour ----
+
+   The photographs are not all sRGB files: nearly all of the golf project
+   is in Adobe RGB, which holds stronger colours. A page applies a file's
+   colour profile when it shows it, but three.js uploads a texture it is
+   told is sRGB without asking the browser to convert it, so an Adobe RGB
+   file reached the wall as if its numbers were sRGB: about a tenth of its
+   colour gone and its shadows lifted, plainly flatter than the same
+   picture on the page.
+
+   So the photograph now always goes through the browser's colour
+   management on its way to the wall, and on a screen that can show more
+   than sRGB the room is drawn in that screen's gamut:
+
+   - WIDE (a Display P3 screen, and a browser that can draw WebGL in P3
+     and convert what it uploads): the scene works in linear Display P3
+     and draws into a P3 canvas, and the browser converts each photograph
+     from its own profile into P3 as it is uploaded. The colours that lie
+     beyond sRGB, which a P3 screen shows on the page, reach the wall too.
+   - otherwise: the photograph is first drawn onto an sRGB canvas, which
+     applies its profile, and that canvas is what is uploaded.
+
+   Every colour of the room is written in sRGB below and three.js converts
+   it, so the room looks the same either way. */
+var P3 = "display-p3", P3_LINEAR = "display-p3-linear";
+
+var WIDE = (function () {
+  try {
+    var gl2 = window.WebGL2RenderingContext && window.WebGL2RenderingContext.prototype;
+    return !!(gl2 && "drawingBufferColorSpace" in gl2 && "unpackColorSpace" in gl2 &&
+              window.matchMedia && window.matchMedia("(color-gamut: p3)").matches);
+  } catch (e) { return false; }
+})();
+
+if (WIDE) {
+  // Display P3: the P3 primaries, the D65 white and the sRGB tone curve
+  var p3Primaries = [0.68, 0.32, 0.265, 0.69, 0.15, 0.06];
+  var p3ToXYZ = new THREE.Matrix3().set(
+    0.4865709, 0.2656677, 0.1982173,
+    0.2289746, 0.6917385, 0.0792869,
+    0.0000000, 0.0451134, 1.0439444);
+  var p3 = {
+    primaries: p3Primaries, whitePoint: [0.3127, 0.329],
+    toXYZ: p3ToXYZ, fromXYZ: p3ToXYZ.clone().invert(),
+    luminanceCoefficients: [0.2289746, 0.6917385, 0.0792869],
+    outputColorSpaceConfig: { drawingBufferColorSpace: P3 }
+  };
+  var spaces = {};
+  spaces[P3] = Object.assign({ transfer: THREE.SRGBTransfer }, p3);
+  spaces[P3_LINEAR] = Object.assign({ transfer: THREE.LinearTransfer,
+    workingColorSpaceConfig: { unpackColorSpace: P3 } }, p3);
+  THREE.ColorManagement.define(spaces);
+  // before anything is made, so every colour below is converted into it
+  THREE.ColorManagement.workingColorSpace = P3_LINEAR;
+  // The matrix a shader converts its output with. In r170 it is built in
+  // the wrong order, which never shows while everything is sRGB; here it
+  // turned the neutral light of the studio the glass reflects (drawn into
+  // a buffer of its own, which three.js always writes as linear sRGB)
+  // magenta. In P3 nothing a shader writes is meant to be converted: the
+  // canvas is P3, and the studio is read back as it was written.
+  THREE.ColorManagement._getMatrix = function (m) { return m.identity(); };
+}
+
+/* The photograph with its profile applied, as sRGB values: used only when
+   the room is drawn in sRGB, where three.js would otherwise take the
+   file's numbers as they are. */
+function inSRGB(img) {
+  var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  if (!w || !h) return img;
+  var c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  var g = c.getContext("2d", { colorSpace: "srgb" });
+  if (!g) return img;
+  g.drawImage(img, 0, 0);
+  return c;
+}
+
 var DEG = Math.PI / 180;
 
 function clamp01(t) { return t < 0 ? 0 : t > 1 ? 1 : t; }
@@ -144,7 +221,10 @@ export function createStage(host, opts) {
 
   var renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.outputColorSpace = WIDE ? P3 : THREE.SRGBColorSpace;
+  // three.js r170 writes this as "drawingBufferColorspace" (sic), so the
+  // canvas never learns it is P3 and shows the P3 numbers as sRGB
+  if (WIDE) renderer.getContext().drawingBufferColorSpace = P3;
   // the neutral curve is the one made for showing products: it leaves
   // the photograph's own colours alone and only rounds off the highlights
   renderer.toneMapping = THREE.NeutralToneMapping;
@@ -713,6 +793,9 @@ export function createStage(host, opts) {
   function load(url) {
     return new Promise(function (res, rej) {
       loader.load(url, function (t) {
+        // in P3 the browser converts the file as it uploads it; in sRGB it
+        // would not, so the profile is applied here first (see the top)
+        if (!WIDE) { t.image = inSRGB(t.image); t.needsUpdate = true; }
         t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; res(t);
       }, undefined, rej);
     });
