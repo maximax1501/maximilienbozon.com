@@ -213,9 +213,15 @@ class Handler(SimpleHTTPRequestHandler):
                 "error": "That print has no price set yet."})
 
         site = self._site()
+        # A photograph shown without a number is sold without one: the
+        # buyer reads the course and the project, never a plate number.
+        if plate.get("numbered", True):
+            name = "%s — %s, plate %s" % (plate["title"], plate["series"],
+                                          _roman(plate["plate"]))
+        else:
+            name = "%s — %s" % (plate["title"], plate["series"])
         product = {
-            "name": "%s — %s, plate %s" % (plate["title"], plate["series"],
-                                           _roman(plate["plate"])),
+            "name": name,
             "description": line,
         }
         if PUBLIC_IMAGE_BASE:

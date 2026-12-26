@@ -386,7 +386,12 @@ def catalogue():
 
     The series are the catalogue: a plate published in Shadow, Light or
     Monochrome is for sale, and a photograph that appears only in a study
-    or in the pages of the book is not. One function, called by both sides,
+    or in the pages of the book is not. The one exception is the golf
+    project, which is sold whole: its photographs carry no title and no
+    number, so each is named by the course it was taken on, and `numbered`
+    tells the page and the till not to give it a plate number.
+
+    One function, called by both sides,
     so the page offering a print and the till charging for it cannot
     disagree about what exists — build.py hides the order control for a
     photograph missing from here, and checkout_server.py refuses one.
@@ -410,11 +415,27 @@ def catalogue():
                 "brief": brief,
                 "series": series,
                 "plate": i + 1,
+                "numbered": True,
                 "file": fname.replace("~mv2", ""),
                 # width over height, which is what it is priced on; a file
                 # that cannot be read is priced as the 3:2 the lab quoted
                 "ar": ratio_of(fname) or REFERENCE_RATIO,
             }
+    for i, fname in enumerate(photos.GOLF):
+        key = fname[:6]
+        if key in out:
+            continue
+        out[key] = {
+            "title": photos.GOLF_COURSE[key],
+            "brief": "",
+            "series": photos.GOLF_TITLE,
+            # its place in the project, kept in the order's metadata so the
+            # photograph can be found again; never shown to a buyer
+            "plate": i + 1,
+            "numbered": False,
+            "file": fname,
+            "ar": ratio_of(fname) or REFERENCE_RATIO,
+        }
     return out
 
 

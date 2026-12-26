@@ -883,7 +883,10 @@
 
     function drawHead() {
       var rec = photo();
-      elPlate.textContent = "Plate " + rec.plate + " · " + rec.series;
+      /* the golf photographs have no number, only their project */
+      elPlate.textContent = rec.plate
+        ? "Plate " + rec.plate + " · " + rec.series
+        : rec.series;
       elTitle.textContent = rec.title;
       stageEl.setAttribute("role", "img");
     }

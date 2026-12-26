@@ -264,7 +264,10 @@ judge a dark frame.
 Clicking a photograph still opens it full screen, and the viewer carries
 **Order a print** — now a link that opens the shop on that photograph.
 Plates published only in a study are not for sale, and carry no link,
-because the till would refuse them.
+because the till would refuse them. The one project sold whole is
+**Golf pour la biodiversité**: its photographs have their own shelf on the
+contact sheet, and since they carry no title and no number, each is named
+by the course it was taken on — in the shop and on the Stripe receipt.
 
 ### The one file you edit
 

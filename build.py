@@ -504,7 +504,7 @@ PROJECTS = [
      "Odonata: two pairs of wings held open in the dark, and the oldest flying "
      "design still in the air.",
      photos.ODONATA[0], photos.ODONATA, None),
-    ("golf-biodiversity.html", "Golf pour la biodiversité", "Commission",
+    ("golf-biodiversity.html", photos.GOLF_TITLE, "Commission",
      "Roe deer, a hoopoe and dragonflies a few metres from the tee: one "
      "summer photographing the wildlife of French golf courses.",
      photos.GOLF_COVER, None, "build_golf"),
@@ -970,7 +970,7 @@ def shop_catalogue():
     that here means the page is never waiting on an image to load before
     it can show a size."""
     cat = shop.catalogue()
-    order = {"Shadow": 0, "Light": 1, "Monochrome": 2}
+    order = {"Shadow": 0, "Light": 1, "Monochrome": 2, photos.GOLF_TITLE: 3}
     items = []
     for pid, rec in sorted(cat.items(),
                            key=lambda kv: (order.get(kv[1]["series"], 9),
@@ -985,7 +985,9 @@ def shop_catalogue():
             "title": rec["title"],
             "brief": rec["brief"],
             "series": rec["series"],
-            "plate": roman(rec["plate"]),
+            # empty for a photograph shown without a number, which the
+            # page then names by its series alone
+            "plate": roman(rec["plate"]) if rec["numbered"] else "",
             "ar": round(rec["ar"], 4),
             # this photograph's own prices, from its own area — the page
             # reads them as prices[combo][format], see shop.price_table()
@@ -1012,21 +1014,31 @@ def shop_picker(items):
     for slug, title, files, _note, _ratios, _caps in SERIES:
         for f in files:
             home.setdefault(f[:6], "%s#plate-%s" % (slug, f[:6]))
+    # The golf project sells like a series but is published as a project,
+    # so its photographs link back to the project page.
+    golf_page = next(p[0] for p in PROJECTS if p[6] == "build_golf")
+    for f in photos.GOLF:
+        home.setdefault(f[:6], "%s#plate-%s" % (golf_page, f[:6]))
+
+    # One shelf per series, then the golf project.
+    shelves = [s[1] for s in SERIES] + [photos.GOLF_TITLE]
 
     groups = []
-    for _slug, title, _files, _note, _ratios, _caps in SERIES:
+    for title in shelves:
         tiles = []
         for it in items:
             if it["series"] != title:
                 continue
+            # a photograph shown without a number gets none here either
+            num = ('<span class="shoppick__num" aria-hidden="true">%s</span>'
+                   % it["plate"] if it["plate"] else "")
             tiles.append(
                 '<a class="shoppick__item" href="%s" data-photo="%s" '
                 'style="--ar: %.4f">'
                 '<img src="%s" alt="" loading="lazy" decoding="async">'
-                '<span class="shoppick__num" aria-hidden="true">%s</span>'
-                '<span class="shoppick__cap">%s</span></a>'
+                '%s<span class="shoppick__cap">%s</span></a>'
                 % (home.get(it["id"], "#"), it["id"], it["ar"],
-                   thumb(it["file"]), it["plate"], esc(it["title"])))
+                   thumb(it["file"]), num, esc(it["title"])))
         if tiles:
             groups.append(
                 '<div class="shoppick__group" data-series="%s">'
@@ -1039,7 +1051,7 @@ def shop_picker(items):
         % (esc(name), ' aria-pressed="true"' if name == "all" else
            ' aria-pressed="false"', esc(label))
         for name, label in ([("all", "All")] +
-                            [(s[1], s[1]) for s in SERIES]))
+                            [(s, s) for s in shelves]))
 
     return """<div class="shopfilter" data-filter role="group" aria-label="Filter by series">
 %s

@@ -277,6 +277,10 @@ GOLF_AR = {
 # which is the whole project in one frame.
 GOLF_COVER = "d51b2f17aa2d6dd1186a39566c688aeb.jpg"
 
+# What the project is called. It lives here rather than in build.py because
+# the shop sells these photographs too, and names the series they come from.
+GOLF_TITLE = "Golf pour la biodiversité"
+
 
 # ---------------------------------------------------------------- species
 #
