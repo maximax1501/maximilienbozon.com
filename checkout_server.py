@@ -225,7 +225,9 @@ class Handler(SimpleHTTPRequestHandler):
             "description": line,
         }
         if PUBLIC_IMAGE_BASE:
-            product["images"] = [PUBLIC_IMAGE_BASE + "/images/" + plate["file"]]
+            # the sRGB copy, which keeps its colours if Stripe drops the
+            # file's profile (see SHARE_EDGE in build.py)
+            product["images"] = [PUBLIC_IMAGE_BASE + "/images/share/" + plate["file"]]
 
         params = {
             "mode": "payment",

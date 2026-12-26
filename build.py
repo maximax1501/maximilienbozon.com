@@ -44,6 +44,18 @@ MAX_EDGE = 2000
 # The index strip at the top of a series page draws each plate about
 # 90px tall, so 400 covers a high-density screen and nothing more.
 THUMB_EDGE = 400
+
+# The copies that leave the site: the picture a link shows when it is
+# shared, and the one on the Stripe payment page. The web copies keep the
+# colour profile of the master — most of the golf project is Adobe RGB —
+# which every browser applies, so a wide-gamut screen shows the whole of
+# it. Platforms that recompress a picture often throw the profile away,
+# and an Adobe RGB file read without one looks faded. These are converted
+# to sRGB, the colour space a file without a profile is read in, so they
+# look right wherever they end up. 1200 is the width link previews ask for.
+SHARE_EDGE = 1200
+SHARE_QUALITY = "high"
+SRGB_PROFILE = "/System/Library/ColorSync/Profiles/sRGB Profile.icc"
 COPYRIGHT = "© Maximilien Bozon"
 
 
@@ -70,6 +82,15 @@ def thumb(fname):
     if SOURCE == "local":
         return "images/thumbs/" + fname.replace("~mv2", "")
     return src(fname, THUMB_EDGE)
+
+
+def share(fname):
+    """The full address of the sRGB copy a shared link shows. A link
+    preview is fetched by another site, so it needs the whole address: a
+    relative one is ignored and the link is shown without a picture."""
+    if SOURCE == "local":
+        return SITE_URL + "/images/share/" + fname.replace("~mv2", "")
+    return src(fname, SHARE_EDGE)
 
 
 # ---------------------------------------------------------- proportions
@@ -195,7 +216,7 @@ def page(title, desc, body, current, hero_image=None, intro=False,
     needs and every other page would carry for nothing."""
     og = ""
     if hero_image:
-        og = '\n  <meta property="og:image" content="%s">' % src(hero_image, 1200)
+        og = '\n  <meta property="og:image" content="%s">' % share(hero_image)
     return """<!doctype html>
 <html lang="en">
 <head>
@@ -1250,6 +1271,46 @@ def prepare_images():
           % (made, current, MAX_EDGE, ", %d FAILED" % failed if failed else ""))
 
     _prepare_thumbs(dest)
+    _prepare_share(dest)
+
+
+def _prepare_share(dest):
+    """The sRGB copies for link previews and Stripe, in docs/images/share."""
+    out = os.path.join(dest, "share")
+    os.makedirs(out, exist_ok=True)
+
+    # the whole recipe, so changing any part of it remakes every copy
+    recipe = "%d %s" % (SHARE_EDGE, SHARE_QUALITY)
+    stamp = os.path.join(out, ".share-edge")
+    previous = None
+    if os.path.exists(stamp):
+        with open(stamp, encoding="utf-8") as fh:
+            previous = fh.read().strip()
+    forced = previous != recipe
+
+    made = current = 0
+    for fname in _photographs(dest):
+        source = os.path.join(dest, fname)
+        target = os.path.join(out, fname)
+        if (not forced and os.path.exists(target)
+                and os.path.getmtime(target) >= os.path.getmtime(source)):
+            current += 1
+            continue
+        # -m converts the colours from the file's own profile, not just the
+        # label: the numbers are rewritten so the picture looks the same.
+        # One pass: writing the copyright in a second call compresses the
+        # JPEG again, a little lower, and dulls fine colour (measured: 1% of
+        # saturation on a detailed photograph).
+        _run(["sips", "-Z", str(SHARE_EDGE), "-m", SRGB_PROFILE,
+              "-s", "formatOptions", SHARE_QUALITY, "-s", "copyright", COPYRIGHT,
+              source, "--out", target])
+        made += 1
+
+    with open(stamp, "w", encoding="utf-8") as fh:
+        fh.write(recipe + "\n")
+
+    print("  share: %d rebuilt, %d already current, %dpx sRGB"
+          % (made, current, SHARE_EDGE))
 
 
 def _prepare_thumbs(dest):

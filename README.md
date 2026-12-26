@@ -434,6 +434,11 @@ real choice, and this is what the build does about it:
   the layout is about 1216 CSS pixels, so this is already more than the page
   can show — you lose nothing on screen. But it caps a print at roughly 17cm
   instead of the 20cm a 2400px file would give away.
+- **They keep the master's colour profile** (most of the golf project is
+  Adobe RGB), so a wide-gamut screen shows all of it. The pictures that
+  leave the site, the link preview and the one on the Stripe payment page,
+  are separate 1200px copies in `images/share`, converted to sRGB, so they
+  do not fade where a platform throws the profile away.
 - **Every published file carries a copyright field** in its metadata, which
   survives being saved and re-uploaded and is useful if you ever have to make
   a claim.
